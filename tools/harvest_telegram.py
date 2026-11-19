@@ -74,7 +74,7 @@ def _title(lines: list[str]) -> str:
 
 
 def _valid_name(name: str) -> str | None:
-    name = _strip_decoration(name).strip(" .,:;-–|")
+    name = _strip_decoration(name).strip(" .,:;!?-–|")
     words = name.split()
     if not name or len(words) > 7 or words[0].lower() in _NOT_A_NAME or not name[0].isupper():
         return None
