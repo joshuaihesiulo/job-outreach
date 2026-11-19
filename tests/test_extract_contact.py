@@ -96,8 +96,11 @@ def test_bad_syntax_rejected():
     ("ACME.NG", "Acme"),
     ("mtn.com.ng", "MTN"),
     ("co.uk", None),
-    ("acme.us.com", None),
-    ("acme.com.com", None),
+    ("acme.us.com", "Acme"),
+    ("acme.com.com", "Acme"),
+    ("acme.nhs.uk", "Acme"),
+    ("us.com", None),
+    ("com.com", None),
     ("yahoo.co.in", None),
     ("hotmail.fr", None),
     ("gmail.com.ng", None),
@@ -229,9 +232,27 @@ def test_cooldown_key_uses_registrable_domain_not_host(tmp_path):
     assert key(conn, c) == key(conn, d) == "beta.co.uk"
 
 
+@pytest.mark.parametrize("domain,expected", [
+    ("acme.us.com", "acme.us.com"), ("acme.co.com", "acme.co.com"), ("acme.com.com", "acme.com.com"),
+    ("acme.nhs.uk", "acme.nhs.uk"), ("mail.acme.us.com", "acme.us.com"), ("acme.com.ng", "acme.com.ng"),
+])
+def test_registrable_domain_handles_shared_suffixes(domain, expected):
+    assert extract_contact.registrable_domain(domain) == expected
+
+
+def test_unrelated_employers_on_a_shared_suffix_get_different_keys(tmp_path):
+    conn = _conn(tmp_path)
+    a = _add(conn, "Send CV to hr@acme.us.com")
+    b = _add(conn, "Send CV to hr@beta.us.com")
+    run(conn, resolver=_mx_ok)
+    key = extract_contact.cooldown_key
+    assert key(conn, a) == "acme.us.com" and key(conn, b) == "beta.us.com"
+    assert db.get_job(conn, a)["company"] == "Acme"
+
+
 def test_suffix_like_brand_falls_back_to_harvested_company(tmp_path):
     conn = _conn(tmp_path)
-    jid = _add(conn, "Send CV to hr@acme.us.com", company="Harvested Co")
+    jid = _add(conn, "Send CV to hr@us.com", company="Harvested Co")
     run(conn, resolver=_mx_ok)
     assert db.get_job(conn, jid)["company"] == "Harvested Co"
 

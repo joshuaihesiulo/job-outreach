@@ -67,7 +67,11 @@ _SUFFIX_TOKENS = {"us", "com", "co", "net", "org", "info", "biz"}
 # Second-level labels that, under a two-letter country TLD, are part of the public suffix
 # (com.ng, co.uk, org.ng, ac.za ...). Small on purpose: no Public Suffix List dependency.
 _SECOND_LEVEL = {"com", "co", "org", "net", "edu", "gov", "ac", "sch", "ltd", "plc", "or", "ne",
-                 "go", "gob", "mil", "nic", "name", "mobi", "i"}
+                 "go", "gob", "mil", "nic", "name", "mobi", "i", "nhs", "k12", "web", "me"}
+# Commercial shared suffixes under a generic TLD (acme.us.com): the registrable domain is
+# acme.us.com, so unrelated employers on us.com do not share one cooldown key.
+_SHARED_SUFFIXES = {"us.com", "co.com", "com.com", "uk.com", "eu.com", "gb.com", "de.com",
+                    "za.com", "br.com", "cn.com", "ru.com"}
 
 
 def find_addresses(body: str) -> list[str]:
@@ -163,7 +167,8 @@ def registrable_domain(domain: str) -> str:
     """Brand label plus public suffix: mail.acme.com.ng -> acme.com.ng, shop.acme.co.uk -> acme.co.uk."""
     labels = domain.lower().strip(".").split(".")
     drop = 1
-    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
+    if len(labels) >= 3 and ((len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL)
+                             or ".".join(labels[-2:]) in _SHARED_SUFFIXES):
         drop = 2
     return ".".join(labels[-(drop + 1):])
 
