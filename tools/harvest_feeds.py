@@ -4,7 +4,8 @@ Usage:  python tools/harvest_feeds.py [--source remoteok remotive arbeitnow hima
 
 .env variables: none (these feeds need no API key).
 Files: data/jobs.db (SQLite; not touched under --dry-run).
-State: in-process only -- the last request time per source, used for throttling.
+State: .tmp/feeds_state.json  {source: unix time of last request}, so the per-source
+        throttle (Remotive: 1 request / 30 s) holds across separate runs.
 Output: prints one line per source (jobs parsed) and, unless --dry-run, the
         new/duplicate counts from normalize.ingest. Exit 0 always: a feed that is
         down is logged and skipped, never fatal to the other feeds.
@@ -22,6 +23,7 @@ Jobs from these feeds say "Remote" but are often US/EU-only, so downstream they
 are treated as digest-only (apply-links) rather than emailed.
 """
 import argparse
+import json
 import logging
 import sys
 import time
@@ -56,7 +58,16 @@ URLS = {
 }
 # Minimum gap between two requests to the same source.
 MIN_INTERVAL_SECONDS = {"remoteok": 5, "remotive": 30, "arbeitnow": 5, "himalayas": 5}
-_last_request: dict[str, float] = {}
+STATE = ROOT / ".tmp" / "feeds_state.json"
+# Injectable so tests can check throttling without real waiting.
+_now = time.time
+_sleep = time.sleep
+
+_PERIODS = {
+    "year": "year", "annual": "year", "annually": "year", "yearly": "year", "per_year": "year",
+    "month": "month", "monthly": "month", "week": "week", "weekly": "week",
+    "day": "day", "daily": "day", "hour": "hour", "hourly": "hour",
+}
 
 
 def _body(html: str | None) -> str:
@@ -74,7 +85,9 @@ def _salary(low, high, currency=None, period=None) -> str | None:
     if not low and not high:
         return None
     text = " - ".join(f"{int(v):,}" for v in (low, high) if v)
-    return " ".join(p for p in (currency, text, f"per {period}" if period else None) if p)
+    # Canonical period word (year/month/week/day/hour); unknown values are omitted.
+    canon = _PERIODS.get(str(period or "").strip().lower())
+    return " ".join(p for p in (currency, text, f"per {canon}" if canon else None) if p)
 
 
 def _build(source: str, *, url, company, title, description, location=None,
@@ -150,12 +163,26 @@ PARSERS: dict[str, Callable] = {
 }
 
 
+def _load_state() -> dict:
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(state: dict) -> None:
+    STATE.parent.mkdir(exist_ok=True)
+    STATE.write_text(json.dumps(state), encoding="utf-8")
+
+
 def _get(session: requests.Session, source: str, params: dict | None = None):
     """GET one feed URL, waiting out the per-source minimum interval first."""
-    wait = _last_request.get(source, 0) + MIN_INTERVAL_SECONDS[source] - time.monotonic()
+    state = _load_state()
+    wait = state.get(source, 0) + MIN_INTERVAL_SECONDS[source] - _now()
     if wait > 0:
-        time.sleep(wait)
-    _last_request[source] = time.monotonic()
+        _sleep(wait)
+    state[source] = _now()
+    _save_state(state)
     resp = session.get(URLS[source], params=params, timeout=TIMEOUT_SECONDS)
     resp.raise_for_status()
     return resp.json()

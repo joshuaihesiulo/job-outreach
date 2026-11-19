@@ -64,3 +64,48 @@ def test_network_error_on_one_feed_does_not_abort_the_others(monkeypatch):
     monkeypatch.setattr(harvest_feeds, "_get", fake_get)
     jobs = harvest_feeds.harvest(None, ["remoteok", "arbeitnow"])
     assert jobs and {j.source for j in jobs} == {"arbeitnow"}
+
+
+def test_himalayas_salary_uses_canonical_period():
+    salaries = [j.salary_text for j in harvest_feeds.parse_himalayas(_load("himalayas")) if j.salary_text]
+    assert "USD 230,000 - 270,000 per year" in salaries
+    assert not any("annual" in s for s in salaries)
+
+
+def test_remoteok_zero_salary_is_none():
+    payload = _load("remoteok")
+    zero_ids = {str(d["id"]) for d in payload[1:] if not d["salary_min"] and not d["salary_max"]}
+    assert zero_ids
+    for j in parse_remoteok(payload):
+        if j.external_id in zero_ids:
+            assert j.salary_text is None
+
+
+def test_salary_period_normalisation():
+    s = harvest_feeds._salary
+    for raw, word in [("annual", "year"), ("ANNUALLY", "year"), ("per_year", "year"), ("Monthly", "month"),
+                      ("weekly", "week"), ("daily", "day"), ("hourly", "hour"), ("hour", "hour")]:
+        assert s(10, 20, "USD", raw) == f"USD 10 - 20 per {word}"
+    assert s(10, 20, "USD", "fortnightly") == "USD 10 - 20"
+    assert s(0, 0, "USD", "annual") is None
+
+
+def test_persisted_recent_request_makes_next_run_wait(monkeypatch, tmp_path):
+    monkeypatch.setattr(harvest_feeds, "STATE", tmp_path / ".tmp" / "feeds_state.json")
+    clock = {"t": 1000.0}
+    slept = []
+    monkeypatch.setattr(harvest_feeds, "_now", lambda: clock["t"])
+    monkeypatch.setattr(harvest_feeds, "_sleep", lambda s: (slept.append(s), clock.update(t=clock["t"] + s)))
+
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self): return {}
+
+    class Session:
+        def get(self, *a, **k): return Resp()
+
+    harvest_feeds._get(Session(), "remotive")
+    assert slept == []                     # first ever request: no wait
+    clock["t"] += 10                       # a "second process" 10 s later
+    harvest_feeds._get(Session(), "remotive")
+    assert slept == [20]                   # waits out the remaining 20 s
