@@ -164,21 +164,32 @@ PARSERS: dict[str, Callable] = {
 
 
 def _load_state() -> dict:
+    """Last-request times by source; anything unreadable or wrongly shaped counts as no state."""
     try:
-        return json.loads(STATE.read_text(encoding="utf-8"))
+        state = json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    if not isinstance(state, dict) or not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in state.values()):
+        return {}
+    return state
 
 
 def _save_state(state: dict) -> None:
-    STATE.parent.mkdir(exist_ok=True)
-    STATE.write_text(json.dumps(state), encoding="utf-8")
+    """Best effort: losing the timestamp only means the next run throttles as a first run."""
+    try:
+        STATE.parent.mkdir(exist_ok=True)
+        STATE.write_text(json.dumps(state), encoding="utf-8")
+    except OSError as exc:
+        log.warning("could not save throttle state to %s (%s)", STATE, exc)
 
 
 def _get(session: requests.Session, source: str, params: dict | None = None):
     """GET one feed URL, waiting out the per-source minimum interval first."""
     state = _load_state()
-    wait = state.get(source, 0) + MIN_INTERVAL_SECONDS[source] - _now()
+    interval = MIN_INTERVAL_SECONDS[source]
+    # Clamp: a future timestamp (clock change, copied file) must not hang an unattended run.
+    wait = min(state.get(source, 0) + interval - _now(), interval)
     if wait > 0:
         _sleep(wait)
     state[source] = _now()

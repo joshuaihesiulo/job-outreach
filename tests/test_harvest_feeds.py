@@ -109,3 +109,52 @@ def test_persisted_recent_request_makes_next_run_wait(monkeypatch, tmp_path):
     clock["t"] += 10                       # a "second process" 10 s later
     harvest_feeds._get(Session(), "remotive")
     assert slept == [20]                   # waits out the remaining 20 s
+
+
+class _Resp:
+    def raise_for_status(self): pass
+    def json(self): return {}
+
+
+class _Session:
+    def get(self, *a, **k): return _Resp()
+
+
+def _fake_clock(monkeypatch, tmp_path, start=1000.0):
+    monkeypatch.setattr(harvest_feeds, "STATE", tmp_path / ".tmp" / "feeds_state.json")
+    clock, slept = {"t": start}, []
+    monkeypatch.setattr(harvest_feeds, "_now", lambda: clock["t"])
+    monkeypatch.setattr(harvest_feeds, "_sleep", lambda s: slept.append(s))
+    return slept
+
+
+def test_unwritable_state_path_does_not_stop_the_harvest(monkeypatch, tmp_path):
+    _fake_clock(monkeypatch, tmp_path)
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, so mkdir/write under it fails with OSError")
+    monkeypatch.setattr(harvest_feeds, "STATE", blocker / "feeds_state.json")
+    monkeypatch.setattr(harvest_feeds.requests.Session, "get",
+                        lambda self, url, **k: type("R", (), {
+                            "raise_for_status": lambda s: None,
+                            "json": lambda s: _load("arbeitnow") if "arbeitnow" in url else _load("remoteok"),
+                        })())
+    jobs = harvest_feeds.harvest(None, ["remoteok", "arbeitnow"])
+    assert {j.source for j in jobs} == {"remoteok", "arbeitnow"}
+
+
+def test_wrong_shaped_state_file_is_treated_as_empty(monkeypatch, tmp_path):
+    slept = _fake_clock(monkeypatch, tmp_path)
+    for content in ('[]', '"x"', '{"remotive": "soon"}', '{not json'):
+        harvest_feeds.STATE.parent.mkdir(exist_ok=True)
+        harvest_feeds.STATE.write_text(content)
+        assert harvest_feeds._load_state() == {}
+        harvest_feeds._get(_Session(), "remotive")  # must not raise, must not wait
+    assert slept == []
+
+
+def test_future_timestamp_wait_is_clamped_to_the_interval(monkeypatch, tmp_path):
+    slept = _fake_clock(monkeypatch, tmp_path)
+    harvest_feeds.STATE.parent.mkdir(exist_ok=True)
+    harvest_feeds.STATE.write_text('{"remotive": 9999999999}')
+    harvest_feeds._get(_Session(), "remotive")
+    assert slept == [harvest_feeds.MIN_INTERVAL_SECONDS["remotive"]]
