@@ -70,3 +70,13 @@ def test_rate_is_a_parameter():
 ])
 def test_floor_boundary(parsed, expected):
     assert meets_floor(parsed, 200_000) == expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("$170k - $200k", (22_666_667, 26_666_667)),  # bare USD: annual
+    ("$500",          (66_667, 66_667)),          # bare USD: annual, not monthly
+    ("₦250,000",      (250_000, 250_000)),        # bare NGN under 2M: monthly
+    ("₦3,600,000",    (300_000, 300_000)),        # bare NGN at/over 2M: annual
+])
+def test_no_period_defaults(text, expected):
+    assert parse(text, usd_ngn_rate=1600) == expected

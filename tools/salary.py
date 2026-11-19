@@ -14,8 +14,8 @@ Rules:
 - Period: hour/day/week/month/year words and abbreviations (pm, pa). Annualised figures are
   divided by 12. Assumptions: hourly = 40 h/week x 52 weeks / 12 (~173.3 h/month); daily = 5
   days/week x 52 / 12 (~21.7 days/month); weekly = 52 / 12.
-- No period stated: if the amount in NGN is under 2,000,000 assume monthly, otherwise annual
-  (for USD the threshold is applied to the converted naira amount).
+- No period stated: USD is annual (job-listing convention). NGN under 2,000,000 is monthly,
+  otherwise annual.
 - "k" / "m" suffixes expand; a comma followed by a non-3-digit group ("35,3k") is a decimal
   comma. Only the first two figures are used (min, max); a reversed pair is sorted.
 - meets_floor compares the TOP of the range. None -> "unknown" (never "fail"): a missing salary
@@ -88,7 +88,8 @@ def parse(text: str | None, usd_ngn_rate: float) -> tuple[int, int] | None:
     ngn = sorted(f * rate for f in figures)
     period = _period(text)
     if period is None:
-        period = "month" if ngn[-1] < ANNUAL_THRESHOLD_NGN else "year"
+        # USD: a bare dollar figure means per year. NGN: 2M threshold (naira are quoted monthly).
+        period = "year" if is_usd or ngn[-1] >= ANNUAL_THRESHOLD_NGN else "month"
     factor = _PERIOD_TO_MONTHLY[period]
     low, high = (round(v * factor) for v in (ngn[0], ngn[-1]))
     return low, high
