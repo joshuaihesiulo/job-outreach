@@ -5,8 +5,8 @@ Usage:  python tools/extract_contact.py [--db PATH]
 .env variables: none.
 Files: data/jobs.db (reads jobs; writes contacts and, for verified jobs, jobs.company /
         jobs.reachability).
-State: a job with a contacts row is not processed again; jobs with no address found get no
-        row and are re-examined on the next run (cheap, and picks up edited bodies).
+State: a job with a contacts row is settled and not processed again; jobs with no address,
+        and jobs whose DNS lookup got no answer (timeout), get no row and are retried next run.
 Output: prints {"verified": n, "unverified": n, "none": n}. "unverified" counts every job
         whose address was found but not verified (rejected rows included). Exit 0 always: a
         DNS failure on one job is logged and leaves that job unverified.
@@ -23,8 +23,8 @@ Free-mail domains (gmail.com ...) are still verified (a normal way for small emp
 receive CVs) but identify no employer: the company is NOT derived from them (jobs.company
 keeps its harvested value, or stays NULL) and the contacts.reason says so.
 
-Cooldown key: cooldown_key(conn, job_id) is the verified address when the job has one, else
-the company name, else None. Task 14 should key company_cooldowns on it.
+Cooldown key: cooldown_key(conn, job_id) is the verified address's domain (full address for
+free-mail), else the lowercased company name, else None. Task 14 should key company_cooldowns on it.
 """
 import argparse
 import logging
@@ -40,7 +40,6 @@ if str(ROOT) not in sys.path:  # allow `python tools/extract_contact.py`
     sys.path.insert(0, str(ROOT))
 
 from tools import db  # noqa: E402
-from tools.models import ClientConfig  # noqa: E402
 
 log = logging.getLogger("extract_contact")
 
@@ -58,10 +57,11 @@ GENERIC_LOCALS = {"info", "hr", "careers", "career", "jobs", "job", "recruitment
                   "recruiting", "contact", "hello", "admin", "enquiries", "enquiry", "inquiries",
                   "support", "sales", "office", "mail", "team", "apply", "applications",
                   "hiring", "humanresources", "vacancies", "vacancy"}
-FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "ymail.com",
-             "rocketmail.com", "hotmail.com", "hotmail.co.uk", "outlook.com", "live.com",
-             "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com",
-             "mail.com", "gmx.com", "zoho.com", "yandex.com"}
+# Brand labels of free-mail providers. Matched on the registrable label, not the exact domain,
+# so yahoo.co.in, yahoo.com.ng, hotmail.fr, outlook.co.uk, gmail.com.ng and mail.yahoo.com all count.
+FREE_MAIL_BRANDS = {"gmail", "googlemail", "yahoo", "ymail", "rocketmail", "hotmail", "outlook",
+                    "live", "msn", "icloud", "me", "aol", "proton", "protonmail", "mail", "gmx",
+                    "zoho", "yandex"}
 # Second-level labels that, under a two-letter country TLD, are part of the public suffix
 # (com.ng, co.uk, org.ng, ac.za ...). Small on purpose: no Public Suffix List dependency.
 _SECOND_LEVEL = {"com", "co", "org", "net", "edu", "gov", "ac", "sch", "ltd", "plc", "or", "ne",
@@ -121,6 +121,10 @@ def default_resolver(domain: str) -> bool:
     return any(getattr(a, "exchange", None) is None or str(a.exchange) != "." for a in answers)
 
 
+class DnsUnavailable(Exception):
+    """The resolver did not answer (timeout/server failure): not a verdict, so retry next run."""
+
+
 def _assess(address: str, body: str, employer_domain: str | None, resolver) -> tuple[str, str]:
     address = address.lower()
     if not _VALID.fullmatch(address) or address.rsplit(".", 1)[1] in _FILE_TLDS:
@@ -134,35 +138,50 @@ def _assess(address: str, body: str, employer_domain: str | None, resolver) -> t
         has_mx = resolver(domain)
     except Exception as exc:  # a DNS timeout must never abort the run
         log.warning("%s: MX lookup failed (%s: %s)", domain, type(exc).__name__, exc)
-        return "unverified", f"MX lookup failed: {type(exc).__name__}"
+        raise DnsUnavailable(f"MX lookup failed: {type(exc).__name__}") from exc
     if not has_mx:
         return "rejected", "domain has no MX record"
     if not (verbatim or domain_match):
         return "unverified", "address not in the posting and domain is not the employer's"
     why = "verbatim in posting" if verbatim else "domain matches employer"
-    if domain in FREE_MAIL:
+    if is_free_mail(domain):
         why += "; company not domain-derived (free-mail domain)"
     return "verified", why
 
 
 def verify(address: str, body: str, employer_domain: str | None, resolver=None) -> str:
     """'verified', 'unverified' or 'rejected' (see module docstring)."""
-    return _assess(address, body, employer_domain, resolver or default_resolver)[0]
+    try:
+        return _assess(address, body, employer_domain, resolver or default_resolver)[0]
+    except DnsUnavailable:
+        return "unverified"
 
 
-def company_from_domain(domain: str) -> str:
+def _brand(domain: str) -> str:
+    """Registrable label of a domain: the label just left of the public suffix."""
+    labels = domain.lower().strip(".").split(".")
+    drop = 1
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
+        drop = 2
+    return labels[-drop - 1] if len(labels) > drop else labels[0]
+
+
+def is_free_mail(domain: str) -> bool:
+    return _brand(domain) in FREE_MAIL_BRANDS
+
+
+def company_from_domain(domain: str) -> str | None:
     """Company name from an email domain: drop the public suffix, title-case the brand label.
 
     acme.ng -> Acme; acme.com.ng / acme.co.uk -> Acme (a two-letter country TLD preceded by a
     known second-level label is one suffix); mail.acme.com.ng -> Acme (the label just left of
     the suffix wins); acme-tech.io -> Acme Tech; short vowel-less labels become acronyms
-    (mtn.com.ng -> MTN).
+    (mtn.com.ng -> MTN). Returns None when no clean brand exists (punycode xn-- labels, no
+    letters); callers then fall back to the harvested company.
     """
-    labels = domain.lower().strip(".").split(".")
-    drop = 1
-    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
-        drop = 2
-    brand = labels[-drop - 1] if len(labels) > drop else labels[0]
+    brand = _brand(domain)
+    if not brand or brand.startswith("xn--") or not any(c.isalpha() for c in brand):
+        return None
     words = []
     for w in re.split(r"[-_]+", brand):
         if not w:
@@ -173,11 +192,17 @@ def company_from_domain(domain: str) -> str:
 
 
 def _cached(resolver):
-    cache: dict[str, bool] = {}
+    """Per-run MX cache, failures included (one dead domain costs one timeout per run, not per job)."""
+    cache: dict[str, bool | Exception] = {}
 
     def lookup(domain):
         if domain not in cache:
-            cache[domain] = resolver(domain)  # exceptions are not cached
+            try:
+                cache[domain] = resolver(domain)
+            except Exception as exc:
+                cache[domain] = exc
+        if isinstance(cache[domain], Exception):
+            raise cache[domain]
         return cache[domain]
     return lookup
 
@@ -187,13 +212,17 @@ def _process(conn, job, resolver) -> str:
     address = choose_address(job["body"], job["employer_domain"])
     if address is None:
         return "none"
-    confidence, reason = _assess(address, job["body"], job["employer_domain"], resolver)
+    try:
+        confidence, reason = _assess(address, job["body"], job["employer_domain"], resolver)
+    except DnsUnavailable:
+        return "unverified"  # no row: the job is retried next run
     conn.execute("INSERT INTO contacts (job_id, address, confidence, reason) VALUES (?, ?, ?, ?)",
                  (job["id"], address, confidence, reason))
     if confidence == "verified":
         domain = _domain(address)
         # Free-mail: keep the harvested company (or NULL); never "Gmail".
-        company = job["company"] if domain in FREE_MAIL else company_from_domain(domain)
+        company = (job["company"] if is_free_mail(domain)
+                   else company_from_domain(domain) or job["company"])
         conn.execute("UPDATE jobs SET company = ?, "
                      "reachability = CASE WHEN reachability = 'digest_only' THEN NULL ELSE reachability END "
                      "WHERE id = ?", (company, job["id"]))
@@ -202,20 +231,25 @@ def _process(conn, job, resolver) -> str:
 
 
 def cooldown_key(conn, job_id: int) -> str | None:
-    """Identity for the 90-day cooldown: the job's verified address, else its company, else None."""
+    """Identity for the per-client 90-day cooldown, normalised (lowercase, trimmed).
+
+    Verified corporate address -> its domain (every mailbox at an employer shares one key);
+    verified free-mail address -> the full address (the domain names no employer);
+    otherwise the company name; None when there is neither.
+    """
     row = conn.execute("SELECT address FROM contacts WHERE job_id = ? AND confidence = 'verified' "
                        "ORDER BY id LIMIT 1", (job_id,)).fetchone()
     if row:
-        return row["address"].lower()
+        address = row["address"].strip().lower()
+        domain = _domain(address)
+        return address if is_free_mail(domain) else domain
     job = conn.execute("SELECT company FROM jobs WHERE id = ?", (job_id,)).fetchone()
-    return job["company"] if job and job["company"] else None
+    company = (job["company"] or "").strip().lower() if job else ""
+    return company or None
 
 
-def run(conn, client: ClientConfig, resolver=None) -> dict:
-    """Extract and verify one address per job that has none recorded yet.
-
-    `client` is accepted for pipeline symmetry; contact verification is client-independent.
-    """
+def run(conn, resolver=None) -> dict:
+    """Extract and verify one address per job that has none recorded yet."""
     lookup = _cached(resolver or default_resolver)
     stats = {"verified": 0, "unverified": 0, "none": 0}
     jobs = conn.execute(
@@ -239,7 +273,7 @@ def main() -> int:
     conn = db.connect(args.db)
     try:
         db.init_schema(conn)
-        print(run(conn, None))
+        print(run(conn))
     finally:
         conn.close()
     return 0

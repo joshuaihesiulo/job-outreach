@@ -3,7 +3,7 @@ import pytest
 from tools import db, extract_contact
 from tools.extract_contact import (APPLY_KEYWORDS, choose_address, company_from_domain,
                                    find_addresses, run, verify)
-from tools.models import ClientConfig, JobPosting
+from tools.models import JobPosting
 from tools.normalize import content_hash
 
 
@@ -96,17 +96,14 @@ def test_bad_syntax_rejected():
     ("ACME.NG", "Acme"),
     ("mtn.com.ng", "MTN"),
     ("co.uk", "Co"),
+    ("xn--80ak6aa92e.com", None),
+    ("123.ng", None),
 ])
 def test_company_from_domain(domain, name):
     assert company_from_domain(domain) == name
 
 
 # --- run(): DB behaviour ---------------------------------------------------
-
-CLIENT = ClientConfig(name="C", email="c@x.com", titles=[], skills=[], salary_floor_ngn_monthly=0,
-                      locations=[], work_auth=[], work_modes=[], blocklist=[], daily_cap=5,
-                      review_window_hours=1, tone="plain", requires_operator_approval=False)
-
 
 def _conn(tmp_path):
     conn = db.connect(tmp_path / "t.db")
@@ -133,7 +130,7 @@ def _add(conn, body, company=None, domain=None, source="telegram", reach=None):
 def test_verified_address_overrides_company_and_clears_digest_only(tmp_path):
     conn = _conn(tmp_path)
     jid = _add(conn, "Send your CV to jobs@acme.com.ng", company="Wrong Guess Ltd", reach="digest_only")
-    stats = run(conn, CLIENT, resolver=_mx_ok)
+    stats = run(conn, resolver=_mx_ok)
     assert stats == {"verified": 1, "unverified": 0, "none": 0}
     job = db.get_job(conn, jid)
     assert job["company"] == "Acme"
@@ -145,7 +142,7 @@ def test_verified_address_overrides_company_and_clears_digest_only(tmp_path):
 def test_company_less_job_gets_company_from_domain(tmp_path):
     conn = _conn(tmp_path)
     jid = _add(conn, "Send CV to hr@kpmg.com", company=None, reach="digest_only")
-    run(conn, CLIENT, resolver=_mx_ok)
+    run(conn, resolver=_mx_ok)
     job = db.get_job(conn, jid)
     assert job["company"] == "KPMG" and job["reachability"] is None
 
@@ -153,14 +150,14 @@ def test_company_less_job_gets_company_from_domain(tmp_path):
 def test_non_digest_reachability_is_left_alone(tmp_path):
     conn = _conn(tmp_path)
     jid = _add(conn, "Send CV to hr@acme.ng", reach="emailable")
-    run(conn, CLIENT, resolver=_mx_ok)
+    run(conn, resolver=_mx_ok)
     assert db.get_job(conn, jid)["reachability"] == "emailable"
 
 
 def test_failed_verification_keeps_company_and_digest_only(tmp_path):
     conn = _conn(tmp_path)
     jid = _add(conn, "Send CV to hr@acme.ng", company="Guess", reach="digest_only")
-    stats = run(conn, CLIENT, resolver=_mx_missing)
+    stats = run(conn, resolver=_mx_missing)
     assert stats == {"verified": 0, "unverified": 1, "none": 0}
     job = db.get_job(conn, jid)
     assert job["company"] == "Guess" and job["reachability"] == "digest_only"
@@ -171,14 +168,14 @@ def test_failed_verification_keeps_company_and_digest_only(tmp_path):
 def test_no_address_writes_no_row_and_counts_none(tmp_path):
     conn = _conn(tmp_path)
     _add(conn, "Apply via our website.", reach="digest_only")
-    assert run(conn, CLIENT, resolver=_mx_ok) == {"verified": 0, "unverified": 0, "none": 1}
+    assert run(conn, resolver=_mx_ok) == {"verified": 0, "unverified": 0, "none": 1}
     assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 0
 
 
 def test_free_mail_is_verified_but_never_names_a_company(tmp_path):
     conn = _conn(tmp_path)
     jid = _add(conn, "Send CV to recruiter@gmail.com", reach="digest_only")
-    stats = run(conn, CLIENT, resolver=_mx_ok)
+    stats = run(conn, resolver=_mx_ok)
     assert stats == {"verified": 1, "unverified": 0, "none": 0}
     job = db.get_job(conn, jid)
     assert job["company"] is None and job["reachability"] is None
@@ -189,31 +186,87 @@ def test_free_mail_is_verified_but_never_names_a_company(tmp_path):
 def test_free_mail_keeps_harvested_company(tmp_path):
     conn = _conn(tmp_path)
     jid = _add(conn, "Send CV to hr.zenith@yahoo.com", company="Zenith Foods")
-    run(conn, CLIENT, resolver=_mx_ok)
+    run(conn, resolver=_mx_ok)
     assert db.get_job(conn, jid)["company"] == "Zenith Foods"
     assert conn.execute("SELECT confidence FROM contacts WHERE job_id=?", (jid,)).fetchone()[0] == "verified"
 
 
-def test_cooldown_key_is_address_so_gmail_jobs_do_not_share_a_key(tmp_path):
+def test_cooldown_key_free_mail_uses_full_address(tmp_path):
     conn = _conn(tmp_path)
     j1 = _add(conn, "Send CV to one@gmail.com")
     j2 = _add(conn, "Send CV to two@gmail.com")
-    run(conn, CLIENT, resolver=_mx_ok)
+    run(conn, resolver=_mx_ok)
     assert extract_contact.cooldown_key(conn, j1) == "one@gmail.com"
     assert extract_contact.cooldown_key(conn, j2) == "two@gmail.com"
 
 
-def test_cooldown_key_corporate_address_and_fallbacks(tmp_path):
+def test_cooldown_key_shared_by_mailboxes_at_one_employer(tmp_path):
     conn = _conn(tmp_path)
-    corp = _add(conn, "Send CV to jobs@acme.ng")
-    named = _add(conn, "Apply via website", company="Beta Ltd")
+    j1 = _add(conn, "Send CV to jobs@acme.ng")
+    j2 = _add(conn, "Send CV to hr@acme.ng")
+    j3 = _add(conn, "Send CV to jobs@other.ng")
+    run(conn, resolver=_mx_ok)
+    key = extract_contact.cooldown_key
+    assert key(conn, j1) == key(conn, j2) == "acme.ng"
+    assert key(conn, j3) == "other.ng"
+
+
+def test_cooldown_key_fallbacks_are_normalised(tmp_path):
+    conn = _conn(tmp_path)
+    named = _add(conn, "Apply via website", company="  Beta LTD ")
     nothing = _add(conn, "Apply via website too")
     unverified = _add(conn, "Send CV to x@nomx.ng", company="Gamma")
-    run(conn, CLIENT, resolver=lambda d: d != "nomx.ng")
-    assert extract_contact.cooldown_key(conn, corp) == "jobs@acme.ng"
-    assert extract_contact.cooldown_key(conn, named) == "Beta Ltd"
+    run(conn, resolver=lambda d: d != "nomx.ng")
+    assert extract_contact.cooldown_key(conn, named) == "beta ltd"
     assert extract_contact.cooldown_key(conn, nothing) is None
-    assert extract_contact.cooldown_key(conn, unverified) == "Gamma"
+    assert extract_contact.cooldown_key(conn, unverified) == "gamma"
+
+
+@pytest.mark.parametrize("domain", ["yahoo.co.in", "yahoo.com.ng", "hotmail.fr", "outlook.co.uk",
+                                    "gmail.com.ng", "mail.yahoo.com", "gmail.com", "live.com"])
+def test_free_mail_variants_never_become_the_company(tmp_path, domain):
+    conn = _conn(tmp_path)
+    jid = _add(conn, f"Send CV to a@{domain}", company="Real Co")
+    jid2 = _add(conn, f"Apply: b@{domain}")
+    run(conn, resolver=_mx_ok)
+    assert db.get_job(conn, jid)["company"] == "Real Co"
+    assert db.get_job(conn, jid2)["company"] is None
+    assert extract_contact.cooldown_key(conn, jid) == f"a@{domain}"
+
+
+def test_unusable_domain_name_falls_back_to_harvested_company(tmp_path):
+    conn = _conn(tmp_path)
+    jid = _add(conn, "Send CV to hr@xn--80ak6aa92e.com", company="Harvested Co")
+    run(conn, resolver=_mx_ok)
+    assert db.get_job(conn, jid)["company"] == "Harvested Co"
+
+
+def test_dns_timeout_writes_no_row_and_is_retried_next_run(tmp_path):
+    conn = _conn(tmp_path)
+    jid = _add(conn, "Send CV to hr@acme.ng", reach="digest_only")
+
+    def down(domain):
+        raise TimeoutError("dns")
+    assert run(conn, resolver=down) == {"verified": 0, "unverified": 1, "none": 0}
+    assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 0
+    assert run(conn, resolver=_mx_ok) == {"verified": 1, "unverified": 0, "none": 0}
+    assert conn.execute("SELECT confidence FROM contacts WHERE job_id=?", (jid,)).fetchone()[0] == "verified"
+    assert db.get_job(conn, jid)["company"] == "Acme"
+
+
+def test_dns_failure_cached_within_a_run_but_not_across_runs(tmp_path):
+    conn = _conn(tmp_path)
+    _add(conn, "Send CV to a@slow.ng")
+    _add(conn, "Send CV to b@slow.ng")
+    calls = []
+
+    def down(domain):
+        calls.append(domain)
+        raise TimeoutError("dns")
+    run(conn, resolver=down)
+    assert calls == ["slow.ng"]
+    run(conn, resolver=down)
+    assert calls == ["slow.ng", "slow.ng"]
 
 
 def test_mx_cached_per_domain_and_dns_failure_isolated(tmp_path):
@@ -229,7 +282,7 @@ def test_mx_cached_per_domain_and_dns_failure_isolated(tmp_path):
             raise TimeoutError("dns")
         return True
 
-    stats = run(conn, CLIENT, resolver=resolver)
+    stats = run(conn, resolver=resolver)
     assert stats == {"verified": 2, "unverified": 1, "none": 0}
     assert sorted(calls) == ["acme.ng", "slow.ng"]
 
@@ -237,8 +290,8 @@ def test_mx_cached_per_domain_and_dns_failure_isolated(tmp_path):
 def test_rerun_does_not_duplicate_contacts(tmp_path):
     conn = _conn(tmp_path)
     _add(conn, "Send CV to a@acme.ng")
-    run(conn, CLIENT, resolver=_mx_ok)
-    run(conn, CLIENT, resolver=_mx_ok)
+    run(conn, resolver=_mx_ok)
+    run(conn, resolver=_mx_ok)
     assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 1
 
 
