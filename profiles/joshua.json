@@ -1,0 +1,22 @@
+{
+  "needs_confirmation": true,
+  "_note": "PLACEHOLDER FILE. Replace every TODO with confirmed facts, then set needs_confirmation to false. Never invent employers, dates or metrics.",
+  "name": "Joshua Ihesiulo",
+  "email": "joshuaihesiulo@gmail.com",
+  "phone": "TODO: confirm with Joshua",
+  "headline": "TODO: confirm with Joshua",
+  "summary": "TODO: confirm with Joshua",
+  "roles": [
+    {
+      "employer": "TODO: confirm with Joshua",
+      "title": "TODO: confirm with Joshua",
+      "start": "TODO: confirm with Joshua",
+      "end": "TODO: confirm with Joshua",
+      "bullets": ["TODO: confirm with Joshua"]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "education": [],
+  "links": []
+}

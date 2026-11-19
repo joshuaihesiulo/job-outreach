@@ -1,0 +1,14 @@
+{
+  "email": "joshuaihesiulo@gmail.com",
+  "titles": ["AI Engineer", "AI Automation Specialist", "Machine Learning Engineer", "ML Engineer", "Automation Engineer"],
+  "skills": ["TODO: confirm with Joshua"],
+  "salary_floor_ngn_monthly": 200000,
+  "locations": ["Nigeria", "Remote", "Aba", "Abia", "Lagos"],
+  "work_auth": ["Nigeria"],
+  "work_modes": ["remote", "hybrid", "onsite"],
+  "blocklist": [],
+  "daily_cap": 5,
+  "review_window_hours": 3,
+  "tone": "Concise, warm and professional; first person; no hype.",
+  "requires_operator_approval": false
+}

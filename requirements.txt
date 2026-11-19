@@ -1,0 +1,9 @@
+requests
+beautifulsoup4
+dnspython
+fpdf2
+pypdf
+python-dotenv
+google-api-python-client
+google-auth-oauthlib
+pytest
