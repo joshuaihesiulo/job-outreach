@@ -1,0 +1,502 @@
+[
+  {
+    "company": "Moniepoint",
+    "ats": "greenhouse",
+    "slug": "moniepoint",
+    "careers_url": "https://job-boards.eu.greenhouse.io/moniepoint",
+    "domain": "moniepoint.com",
+    "application_email": null,
+    "hires_from_nigeria": true,
+    "evidence": "Verified live 2026-11-19: 50 of 70 open postings on its Greenhouse board are Nigeria-located (e.g. 'Business Relationship Manager (Anambra)', location 'Remote, Nigeria')."
+  },
+  {
+    "company": "Jumia",
+    "ats": "greenhouse",
+    "slug": "jumia",
+    "careers_url": "https://job-boards.eu.greenhouse.io/jumia",
+    "domain": "jumia.com",
+    "application_email": null,
+    "hires_from_nigeria": true,
+    "evidence": "Verified live 2026-11-19: 8 of 17 open postings on its Greenhouse board list Nigeria as a location (e.g. 'Defective Team Leader - Jumia (Full Time)', location 'Nigeria')."
+  },
+  {
+    "company": "GitLab",
+    "ats": "greenhouse",
+    "slug": "gitlab",
+    "careers_url": "https://job-boards.greenhouse.io/gitlab",
+    "domain": "gitlab.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Cloudflare",
+    "ats": "greenhouse",
+    "slug": "cloudflare",
+    "careers_url": "https://job-boards.greenhouse.io/cloudflare",
+    "domain": "cloudflare.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Stripe",
+    "ats": "greenhouse",
+    "slug": "stripe",
+    "careers_url": "https://job-boards.greenhouse.io/stripe",
+    "domain": "stripe.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Mozilla",
+    "ats": "greenhouse",
+    "slug": "mozilla",
+    "careers_url": "https://job-boards.greenhouse.io/mozilla",
+    "domain": "mozilla.org",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Twilio",
+    "ats": "greenhouse",
+    "slug": "twilio",
+    "careers_url": "https://job-boards.greenhouse.io/twilio",
+    "domain": "twilio.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Datadog",
+    "ats": "greenhouse",
+    "slug": "datadog",
+    "careers_url": "https://job-boards.greenhouse.io/datadog",
+    "domain": "datadoghq.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "MongoDB",
+    "ats": "greenhouse",
+    "slug": "mongodb",
+    "careers_url": "https://job-boards.greenhouse.io/mongodb",
+    "domain": "mongodb.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Elastic",
+    "ats": "greenhouse",
+    "slug": "elastic",
+    "careers_url": "https://job-boards.greenhouse.io/elastic",
+    "domain": "elastic.co",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Okta",
+    "ats": "greenhouse",
+    "slug": "okta",
+    "careers_url": "https://job-boards.greenhouse.io/okta",
+    "domain": "okta.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Airbnb",
+    "ats": "greenhouse",
+    "slug": "airbnb",
+    "careers_url": "https://job-boards.greenhouse.io/airbnb",
+    "domain": "airbnb.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Figma",
+    "ats": "greenhouse",
+    "slug": "figma",
+    "careers_url": "https://job-boards.greenhouse.io/figma",
+    "domain": "figma.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Vercel",
+    "ats": "greenhouse",
+    "slug": "vercel",
+    "careers_url": "https://job-boards.greenhouse.io/vercel",
+    "domain": "vercel.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Reddit",
+    "ats": "greenhouse",
+    "slug": "reddit",
+    "careers_url": "https://job-boards.greenhouse.io/reddit",
+    "domain": "reddit.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Coinbase",
+    "ats": "greenhouse",
+    "slug": "coinbase",
+    "careers_url": "https://job-boards.greenhouse.io/coinbase",
+    "domain": "coinbase.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Gusto",
+    "ats": "greenhouse",
+    "slug": "gusto",
+    "careers_url": "https://job-boards.greenhouse.io/gusto",
+    "domain": "gusto.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Brex",
+    "ats": "greenhouse",
+    "slug": "brex",
+    "careers_url": "https://job-boards.greenhouse.io/brex",
+    "domain": "brex.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Canonical",
+    "ats": "greenhouse",
+    "slug": "canonical",
+    "careers_url": "https://job-boards.greenhouse.io/canonical",
+    "domain": "canonical.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Mercury",
+    "ats": "greenhouse",
+    "slug": "mercury",
+    "careers_url": "https://job-boards.greenhouse.io/mercury",
+    "domain": "mercury.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Dropbox",
+    "ats": "greenhouse",
+    "slug": "dropbox",
+    "careers_url": "https://job-boards.greenhouse.io/dropbox",
+    "domain": "dropbox.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Asana",
+    "ats": "greenhouse",
+    "slug": "asana",
+    "careers_url": "https://job-boards.greenhouse.io/asana",
+    "domain": "asana.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Ripple",
+    "ats": "greenhouse",
+    "slug": "ripple",
+    "careers_url": "https://job-boards.greenhouse.io/ripple",
+    "domain": "ripple.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Consensys",
+    "ats": "greenhouse",
+    "slug": "consensys",
+    "careers_url": "https://job-boards.greenhouse.io/consensys",
+    "domain": "consensys.io",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "BitGo",
+    "ats": "greenhouse",
+    "slug": "bitgo",
+    "careers_url": "https://job-boards.greenhouse.io/bitgo",
+    "domain": "bitgo.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Fireblocks",
+    "ats": "greenhouse",
+    "slug": "fireblocks",
+    "careers_url": "https://job-boards.greenhouse.io/fireblocks",
+    "domain": "fireblocks.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Thoughtworks",
+    "ats": "greenhouse",
+    "slug": "thoughtworks",
+    "careers_url": "https://job-boards.greenhouse.io/thoughtworks",
+    "domain": "thoughtworks.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Crypto.com",
+    "ats": "lever",
+    "slug": "crypto",
+    "careers_url": "https://jobs.lever.co/crypto",
+    "domain": "crypto.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Palantir",
+    "ats": "lever",
+    "slug": "palantir",
+    "careers_url": "https://jobs.lever.co/palantir",
+    "domain": "palantir.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Rover",
+    "ats": "lever",
+    "slug": "rover",
+    "careers_url": "https://jobs.lever.co/rover",
+    "domain": "rover.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Supabase",
+    "ats": "ashby",
+    "slug": "supabase",
+    "careers_url": "https://jobs.ashbyhq.com/supabase",
+    "domain": "supabase.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "PostHog",
+    "ats": "ashby",
+    "slug": "posthog",
+    "careers_url": "https://jobs.ashbyhq.com/posthog",
+    "domain": "posthog.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Zapier",
+    "ats": "ashby",
+    "slug": "zapier",
+    "careers_url": "https://jobs.ashbyhq.com/zapier",
+    "domain": "zapier.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "LemFi",
+    "ats": "ashby",
+    "slug": "lemfi",
+    "careers_url": "https://jobs.ashbyhq.com/lemfi",
+    "domain": "lemfi.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Linear",
+    "ats": "ashby",
+    "slug": "linear",
+    "careers_url": "https://jobs.ashbyhq.com/linear",
+    "domain": "linear.app",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Notion",
+    "ats": "ashby",
+    "slug": "notion",
+    "careers_url": "https://jobs.ashbyhq.com/notion",
+    "domain": "notion.so",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Ramp",
+    "ats": "ashby",
+    "slug": "ramp",
+    "careers_url": "https://jobs.ashbyhq.com/ramp",
+    "domain": "ramp.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Docker",
+    "ats": "ashby",
+    "slug": "docker",
+    "careers_url": "https://jobs.ashbyhq.com/docker",
+    "domain": "docker.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Temporal",
+    "ats": "ashby",
+    "slug": "temporal",
+    "careers_url": "https://jobs.ashbyhq.com/temporal",
+    "domain": "temporal.io",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Pleo",
+    "ats": "ashby",
+    "slug": "pleo",
+    "careers_url": "https://jobs.ashbyhq.com/pleo",
+    "domain": "pleo.io",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Crossover",
+    "ats": "workable",
+    "slug": "crossover",
+    "careers_url": "https://apply.workable.com/crossover",
+    "domain": "crossover.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Doist",
+    "ats": "workable",
+    "slug": "doist",
+    "careers_url": "https://apply.workable.com/doist",
+    "domain": "doist.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Flutterwave",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://flutterwave.com/careers",
+    "domain": "flutterwave.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Paystack",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://paystack.com/careers",
+    "domain": "paystack.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Andela",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://andela.com/careers",
+    "domain": "andela.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Kuda",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://kuda.com/careers",
+    "domain": "kuda.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "PiggyVest",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://piggyvest.com/careers",
+    "domain": "piggyvest.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Cowrywise",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://cowrywise.com/careers",
+    "domain": "cowrywise.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Interswitch",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://www.interswitchgroup.com/careers",
+    "domain": "interswitchgroup.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  },
+  {
+    "company": "Chowdeck",
+    "ats": "none",
+    "slug": null,
+    "careers_url": "https://chowdeck.com/careers",
+    "domain": "chowdeck.com",
+    "application_email": null,
+    "hires_from_nigeria": null,
+    "evidence": null
+  }
+]
