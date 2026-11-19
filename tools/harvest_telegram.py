@@ -53,14 +53,19 @@ _IS_HIRING = re.compile(r"^(?P<n>[A-Z][^\n:|]{1,59}?)\s+(?:is|are)\s+(?:currentl
 _AT_COMPANY = re.compile(r"\bat\s+([A-Z][^\n|:,()]{1,50})$")
 _NOT_A_NAME = {"we", "this", "our", "a", "an", "they", "it", "you", "i", "who", "which",
                "that", "company", "client", "employer", "team", "organization", "organisation"}
-# Words that are a place, a work mode or a placeholder, never an employer. A name made
-# only of these is rejected ("at Home", "Company: Remote - Lagos", "Company: Confidential").
+# Words that are a place, a work mode or a placeholder, never an employer. A name containing
+# one is rejected unless a corporate suffix vouches for it ("at Home", "Company: Remote - Lagos", "Company: Confidential").
 _NOT_EMPLOYERS = {
     "home", "remote", "remotely", "anywhere", "onsite", "on-site", "hybrid", "office", "worldwide",
     "global", "lagos", "abuja", "nigeria", "ikeja", "lekki", "ibadan", "kano", "enugu", "aba",
-    "port", "harcourt", "island", "mainland", "africa", "location", "tbd", "tba", "n/a", "na",
+    "port", "harcourt", "island", "mainland", "africa", "location", "tbd", "tba", "n/a",
     "confidential", "undisclosed", "anonymous", "not", "specified", "unspecified", "disclosed",
-    "hidden", "various", "multiple", "and", "or", "state", "ng", "full-time", "part-time",
+    "hidden", "various", "multiple", "ng", "full-time", "part-time",
+}
+# Explicit corporate evidence: with one of these a deny-listed word is allowed ("Remote Staffing Ltd").
+_COMPANY_EVIDENCE = {
+    "ltd", "limited", "inc", "llc", "plc", "nig", "corp", "corporation", "gmbh", "enterprises",
+    "ventures", "technologies", "technology", "consulting", "services", "solutions",
 }
 _HASHTAG = re.compile(r"(?<!\S)#\w+")
 _HIRING_PREFIX = re.compile(r"^(?:we(?:'|’)re|we are)?\s*(?:now\s+)?hiring\b[\s:!\-–.]*", re.I)
@@ -89,7 +94,12 @@ def _valid_name(name: str) -> str | None:
     words = name.split()
     if not name or len(words) > 7 or words[0].lower() in _NOT_A_NAME or not name[0].isupper():
         return None
-    if all(w in _NOT_EMPLOYERS for w in re.findall(r"[a-z/][a-z/\-]*", name.lower())):
+    tokens = re.findall(r"[a-z/][a-z/\-]*", name.lower())
+    if not tokens:
+        return None
+    # Precision first: any place / work-mode / placeholder word poisons the name unless
+    # a corporate suffix vouches for it ("Remote Team" rejected, "Remote Staffing Ltd" kept).
+    if any(w in _NOT_EMPLOYERS for w in tokens) and not any(w in _COMPANY_EVIDENCE for w in tokens):
         return None
     return name
 

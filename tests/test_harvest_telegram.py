@@ -75,6 +75,13 @@ def test_company_is_none_when_post_does_not_name_one():
     ("Dev<br/>Company: Not specified", None),
     ("Dev<br/>Company: The Vault Recruitment", "Vault Recruitment"),
     ("Dev<br/>Company: The", None),
+    ("Marketing Manager at Confidential Group", None),
+    ("Analyst at Remote Team", None),
+    ("Role at Lagos Branch", None),
+    ("Clerk at Home Based", None),
+    ("Dev at Remote Company", None),
+    ("Dev<br/>Company: Lagos Ventures", "Lagos Ventures"),
+    ("Dev<br/>Company: Johnson and Johnson", "Johnson and Johnson"),
     ("Dev<br/>Company: Remote Staffing Ltd", "Remote Staffing Ltd"),
 ])
 def test_company_extraction_patterns(text, company):
