@@ -60,12 +60,11 @@ _NOT_EMPLOYERS = {
     "global", "lagos", "abuja", "nigeria", "ikeja", "lekki", "ibadan", "kano", "enugu", "aba",
     "port", "harcourt", "island", "mainland", "africa", "location", "tbd", "tba", "n/a",
     "confidential", "undisclosed", "anonymous", "not", "specified", "unspecified", "disclosed",
-    "hidden", "various", "multiple", "ng", "full-time", "part-time",
+    "hidden", "various", "multiple", "ng", "na", "state", "full-time", "part-time",
 }
-# Explicit corporate evidence: with one of these a deny-listed word is allowed ("Remote Staffing Ltd").
+# Legal/incorporation forms only (generic nouns like Services or Solutions do not count): with one of these a deny-listed word is allowed ("Remote Staffing Ltd").
 _COMPANY_EVIDENCE = {
-    "ltd", "limited", "inc", "llc", "plc", "nig", "corp", "corporation", "gmbh", "enterprises",
-    "ventures", "technologies", "technology", "consulting", "services", "solutions",
+    "ltd", "limited", "inc", "llc", "plc", "gmbh", "corp", "corporation", "nig",
 }
 _HASHTAG = re.compile(r"(?<!\S)#\w+")
 _HIRING_PREFIX = re.compile(r"^(?:we(?:'|’)re|we are)?\s*(?:now\s+)?hiring\b[\s:!\-–.]*", re.I)
