@@ -8,7 +8,7 @@ Usage:  from tools import normalize
 Files: none (writes through tools.db to the jobs DB).
 State: jobs rows keyed by content_hash; repeat sightings go to the duplicates table.
 Output: functions return values; nothing is printed. List order is preserved, so the
-  first source listed for a job wins. Jobs with no company hash on body text instead.
+  first source listed for a job wins. Jobs with no usable company (None, empty, or only a suffix like "Ltd") hash on body text instead.
 """
 import hashlib
 import html
@@ -40,8 +40,8 @@ def _norm_company(company: str) -> str:
 
 
 def content_hash(job: JobPosting) -> str:
-    """sha256 of normalized company|title|location; body text when company is None."""
-    if job.company is None:
+    """sha256 of normalized company|title|location; body text when company is absent or normalizes to nothing."""
+    if not job.company or not _norm_company(job.company):
         key = _norm(job.body)
     else:
         key = "|".join([_norm_company(job.company), _norm(job.title), _norm(job.location or "")])

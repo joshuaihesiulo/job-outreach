@@ -36,6 +36,13 @@ def test_hash_without_company_falls_back_to_body():
     assert content_hash(a) == content_hash(same)
 
 
+def test_hash_with_blank_or_suffix_only_company_falls_back_to_body():
+    for company in ("", "   ", "Ltd"):
+        a = _job(company=company, body="Hiring a cook in Abuja")
+        b = _job(company=company, body="Hiring a driver in Ibadan")
+        assert content_hash(a) != content_hash(b), repr(company)
+
+
 def test_same_job_from_two_sources_stored_once_and_recorded_as_duplicate(tmp_path):
     conn = _fresh_db(tmp_path)
     board = _job(source="jobberman", source_url="https://jobberman.com/j/1")
@@ -45,6 +52,8 @@ def test_same_job_from_two_sources_stored_once_and_recorded_as_duplicate(tmp_pat
     assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
     assert conn.execute("SELECT source FROM jobs").fetchone()[0] == "jobberman"
     assert conn.execute("SELECT COUNT(*) FROM duplicates").fetchone()[0] == 1
+    dup = conn.execute("SELECT source, source_url FROM duplicates").fetchone()
+    assert (dup["source"], dup["source_url"]) == ("telegram", "https://t.me/ngjobs/55")
 
 
 def test_clean_text_strips_entities_and_zero_width():
