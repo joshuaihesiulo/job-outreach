@@ -50,6 +50,13 @@ def test_new_job_starts_pending(tmp_path):
     assert db.get_job(conn, jid)["status"] == "pending"
 
 
+def test_job_with_no_company_can_be_stored_and_read_back(tmp_path):
+    conn = db.connect(tmp_path / "t.db"); db.init_schema(conn)
+    jid, new = db.upsert_job(conn, _job(company=None), "NOCO")
+    assert new is True
+    assert db.get_job(conn, jid)["company"] is None
+
+
 def test_get_job_missing_returns_none(tmp_path):
     conn = db.connect(tmp_path / "t.db"); db.init_schema(conn)
     assert db.get_job(conn, 999) is None

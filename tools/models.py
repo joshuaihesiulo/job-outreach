@@ -19,7 +19,7 @@ from pathlib import Path
 class JobPosting:
     source: str
     source_url: str
-    company: str
+    company: str | None
     title: str
     location: str | None
     body: str

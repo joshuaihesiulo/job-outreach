@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     content_hash TEXT NOT NULL UNIQUE,
     source TEXT NOT NULL,
     source_url TEXT NOT NULL,
-    company TEXT NOT NULL,
+    company TEXT,
     title TEXT NOT NULL,
     location TEXT,
     body TEXT NOT NULL,
@@ -39,16 +39,16 @@ CREATE TABLE IF NOT EXISTS job_scores (
     job_id INTEGER NOT NULL REFERENCES jobs(id),
     client TEXT NOT NULL,
     score INTEGER,
-    reasons TEXT,
+    rationale TEXT,
     model TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS contacts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id INTEGER NOT NULL REFERENCES jobs(id),
-    email TEXT NOT NULL,
-    kind TEXT,
-    verified INTEGER NOT NULL DEFAULT 0,
+    address TEXT NOT NULL,
+    confidence TEXT NOT NULL CHECK (confidence IN ('verified', 'unverified', 'rejected')),
+    reason TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS outbox (
@@ -67,22 +67,26 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE TABLE IF NOT EXISTS company_cooldowns (
     client TEXT NOT NULL,
-    company_key TEXT NOT NULL,
+    company TEXT NOT NULL,
     last_sent_at TEXT NOT NULL,
-    PRIMARY KEY (client, company_key)
+    PRIMARY KEY (client, company)
 );
 CREATE TABLE IF NOT EXISTS model_calls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     provider TEXT NOT NULL,
     model TEXT,
-    purpose TEXT,
+    task TEXT NOT NULL,
+    prompt_tokens INTEGER,
+    completion_tokens INTEGER,
+    est_cost_usd REAL,
     ok INTEGER NOT NULL DEFAULT 1,
     error TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS run_metrics (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_date TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    stage TEXT NOT NULL,
     metric TEXT NOT NULL,
     value INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
