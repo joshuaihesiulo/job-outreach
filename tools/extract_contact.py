@@ -1,0 +1,230 @@
+"""Find and verify the application address in each job posting; derive the company from it.
+
+Usage:  python tools/extract_contact.py [--db PATH]
+
+.env variables: none.
+Files: data/jobs.db (reads jobs; writes contacts and, for verified jobs, jobs.company /
+        jobs.reachability).
+State: a job with a contacts row is not processed again; jobs with no address found get no
+        row and are re-examined on the next run (cheap, and picks up edited bodies).
+Output: prints {"verified": n, "unverified": n, "none": n}. "unverified" counts every job
+        whose address was found but not verified (rejected rows included). Exit 0 always: a
+        DNS failure on one job is logged and leaves that job unverified.
+
+Verified means ALL of: the address is syntactically valid, its domain has a live MX record,
+and it appeared verbatim in the posting body OR its domain equals jobs.employer_domain. An
+address is never synthesised from a domain: a generic mailbox (info@, hr@, careers@ ...) that is
+not literally in the body is rejected even when the domain matches the employer.
+
+Company authority: when an address is verified the company becomes company_from_domain(its
+domain), overriding whatever the harvester guessed from text, and a harvest-time
+reachability='digest_only' mark is cleared back to NULL (the dispatch gate decides afresh).
+Free-mail domains (gmail.com ...) identify no employer, so such an address is never verified.
+"""
+import argparse
+import logging
+import re
+import sys
+from pathlib import Path
+
+import dns.exception
+import dns.resolver
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:  # allow `python tools/extract_contact.py`
+    sys.path.insert(0, str(ROOT))
+
+from tools import db  # noqa: E402
+from tools.models import ClientConfig  # noqa: E402
+
+log = logging.getLogger("extract_contact")
+
+APPLY_KEYWORDS = ("send", "apply", "forward", "cv", "resume", "application")
+INTENT_WINDOW = 120            # characters before an address in which a keyword counts
+DNS_TIMEOUT_SECONDS = 3.0
+
+_ADDRESS = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}")
+_VALID = re.compile(r"[a-z0-9][a-z0-9._%+-]*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}")
+_KEYWORD = re.compile(r"\b(?:" + "|".join(APPLY_KEYWORDS) + r")", re.I)
+# "logo@2x.png" is an asset name, not a mailbox.
+_FILE_TLDS = {"png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "pdf", "css", "js"}
+# Mailboxes anyone could guess for any domain: never accepted on a domain match alone.
+GENERIC_LOCALS = {"info", "hr", "careers", "career", "jobs", "job", "recruitment", "recruit",
+                  "recruiting", "contact", "hello", "admin", "enquiries", "enquiry", "inquiries",
+                  "support", "sales", "office", "mail", "team", "apply", "applications",
+                  "hiring", "humanresources", "vacancies", "vacancy"}
+FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "ymail.com",
+             "rocketmail.com", "hotmail.com", "hotmail.co.uk", "outlook.com", "live.com",
+             "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com",
+             "mail.com", "gmx.com", "zoho.com", "yandex.com"}
+# Second-level labels that, under a two-letter country TLD, are part of the public suffix
+# (com.ng, co.uk, org.ng, ac.za ...). Small on purpose: no Public Suffix List dependency.
+_SECOND_LEVEL = {"com", "co", "org", "net", "edu", "gov", "ac", "sch", "ltd", "plc", "or", "ne",
+                 "go", "gob", "mil", "nic", "name", "mobi", "i"}
+
+
+def find_addresses(body: str) -> list[str]:
+    """Email addresses in document order, lowercased, deduplicated."""
+    seen: dict[str, None] = {}
+    for m in _ADDRESS.finditer(body):
+        addr = m.group(0).lower()
+        if addr.rsplit(".", 1)[1] not in _FILE_TLDS:
+            seen.setdefault(addr)
+    return list(seen)
+
+
+def _domain(address: str) -> str:
+    return address.rsplit("@", 1)[-1].lower()
+
+
+def _intent_distance(body: str, start: int) -> int | None:
+    """Characters between the nearest apply keyword (within the window) and `start`."""
+    window = body[max(0, start - INTENT_WINDOW):start]
+    last = None
+    for m in _KEYWORD.finditer(window):
+        last = m
+    return None if last is None else len(window) - last.end()
+
+
+def choose_address(body: str, employer_domain: str | None) -> str | None:
+    """Best address: nearest after an apply keyword, then employer-domain match, then order."""
+    employer = (employer_domain or "").lower()
+    best: dict[str, tuple] = {}
+    for order, addr in enumerate(find_addresses(body)):
+        best[addr] = (None, order)
+    for m in _ADDRESS.finditer(body):
+        addr = m.group(0).lower()
+        if addr not in best:
+            continue
+        dist = _intent_distance(body, m.start())
+        if dist is not None and (best[addr][0] is None or dist < best[addr][0]):
+            best[addr] = (dist, best[addr][1])
+
+    def rank(addr):
+        dist, order = best[addr]
+        return (dist is None, dist or 0, _domain(addr) != employer, order)
+    return min(best, key=rank) if best else None
+
+
+def default_resolver(domain: str) -> bool:
+    """True when `domain` has a usable MX record. Timeouts and server failures propagate."""
+    try:
+        answers = dns.resolver.resolve(domain, "MX", lifetime=DNS_TIMEOUT_SECONDS)
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        return False
+    # RFC 7505 "null MX" (exchange ".") means the domain accepts no mail.
+    return any(getattr(a, "exchange", None) is None or str(a.exchange) != "." for a in answers)
+
+
+def _assess(address: str, body: str, employer_domain: str | None, resolver) -> tuple[str, str]:
+    address = address.lower()
+    if not _VALID.fullmatch(address) or address.rsplit(".", 1)[1] in _FILE_TLDS:
+        return "rejected", "invalid address syntax"
+    domain = _domain(address)
+    verbatim = address in body.lower()
+    domain_match = bool(employer_domain) and domain == employer_domain.lower()
+    if not verbatim and address.split("@")[0] in GENERIC_LOCALS:
+        return "rejected", "guessed generic mailbox: not present in the posting"
+    try:
+        has_mx = resolver(domain)
+    except Exception as exc:  # a DNS timeout must never abort the run
+        log.warning("%s: MX lookup failed (%s: %s)", domain, type(exc).__name__, exc)
+        return "unverified", f"MX lookup failed: {type(exc).__name__}"
+    if not has_mx:
+        return "rejected", "domain has no MX record"
+    if not (verbatim or domain_match):
+        return "unverified", "address not in the posting and domain is not the employer's"
+    if domain in FREE_MAIL:
+        return "unverified", "free-mail domain identifies no employer"
+    return "verified", "verbatim in posting" if verbatim else "domain matches employer"
+
+
+def verify(address: str, body: str, employer_domain: str | None, resolver=None) -> str:
+    """'verified', 'unverified' or 'rejected' (see module docstring)."""
+    return _assess(address, body, employer_domain, resolver or default_resolver)[0]
+
+
+def company_from_domain(domain: str) -> str:
+    """Company name from an email domain: drop the public suffix, title-case the brand label.
+
+    acme.ng -> Acme; acme.com.ng / acme.co.uk -> Acme (a two-letter country TLD preceded by a
+    known second-level label is one suffix); mail.acme.com.ng -> Acme (the label just left of
+    the suffix wins); acme-tech.io -> Acme Tech; short vowel-less labels become acronyms
+    (mtn.com.ng -> MTN).
+    """
+    labels = domain.lower().strip(".").split(".")
+    drop = 1
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
+        drop = 2
+    brand = labels[-drop - 1] if len(labels) > drop else labels[0]
+    words = []
+    for w in re.split(r"[-_]+", brand):
+        if not w:
+            continue
+        words.append(w.upper() if len(w) <= 5 and w.isalpha() and not set(w) & set("aeiouy")
+                     else w[0].upper() + w[1:])
+    return " ".join(words)
+
+
+def _cached(resolver):
+    cache: dict[str, bool] = {}
+
+    def lookup(domain):
+        if domain not in cache:
+            cache[domain] = resolver(domain)  # exceptions are not cached
+        return cache[domain]
+    return lookup
+
+
+def _process(conn, job, resolver) -> str:
+    """Handle one job; returns 'verified', 'unverified' or 'none'."""
+    address = choose_address(job["body"], job["employer_domain"])
+    if address is None:
+        return "none"
+    confidence, reason = _assess(address, job["body"], job["employer_domain"], resolver)
+    conn.execute("INSERT INTO contacts (job_id, address, confidence, reason) VALUES (?, ?, ?, ?)",
+                 (job["id"], address, confidence, reason))
+    if confidence == "verified":
+        conn.execute("UPDATE jobs SET company = ?, "
+                     "reachability = CASE WHEN reachability = 'digest_only' THEN NULL ELSE reachability END "
+                     "WHERE id = ?", (company_from_domain(_domain(address)), job["id"]))
+    conn.commit()
+    return "verified" if confidence == "verified" else "unverified"
+
+
+def run(conn, client: ClientConfig, resolver=None) -> dict:
+    """Extract and verify one address per job that has none recorded yet.
+
+    `client` is accepted for pipeline symmetry; contact verification is client-independent.
+    """
+    lookup = _cached(resolver or default_resolver)
+    stats = {"verified": 0, "unverified": 0, "none": 0}
+    jobs = conn.execute(
+        "SELECT id, body, employer_domain FROM jobs "
+        "WHERE status NOT IN ('sent', 'send_failed', 'queued', 'drafted') "
+        "AND id NOT IN (SELECT job_id FROM contacts) ORDER BY id").fetchall()
+    for job in jobs:
+        try:
+            stats[_process(conn, job, lookup)] += 1
+        except Exception as exc:  # one bad job must not stop the others
+            conn.rollback()
+            log.error("job %s: contact extraction failed (%s: %s)", job["id"], type(exc).__name__, exc)
+    return stats
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Extract and verify application addresses.")
+    ap.add_argument("--db", type=Path, default=ROOT / "data" / "jobs.db")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    conn = db.connect(args.db)
+    try:
+        db.init_schema(conn)
+        print(run(conn, None))
+    finally:
+        conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
