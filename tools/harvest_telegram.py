@@ -51,8 +51,17 @@ _LABEL = re.compile(r"^\W*(?:hiring\s+)?(?:company|employer|organi[sz]ation)\s*[
 _IS_HIRING = re.compile(r"^(?P<n>[A-Z][^\n:|]{1,59}?)\s+(?:is|are)\s+(?:currently\s+|now\s+|actively\s+)?"
                         r"(?:hiring|recruiting|looking for|seeking)\b")
 _AT_COMPANY = re.compile(r"\bat\s+([A-Z][^\n|:,()]{1,50})$")
-_NOT_A_NAME = {"we", "this", "our", "the", "a", "an", "they", "it", "you", "i", "who", "which",
+_NOT_A_NAME = {"we", "this", "our", "a", "an", "they", "it", "you", "i", "who", "which",
                "that", "company", "client", "employer", "team", "organization", "organisation"}
+# Words that are a place, a work mode or a placeholder, never an employer. A name made
+# only of these is rejected ("at Home", "Company: Remote - Lagos", "Company: Confidential").
+_NOT_EMPLOYERS = {
+    "home", "remote", "remotely", "anywhere", "onsite", "on-site", "hybrid", "office", "worldwide",
+    "global", "lagos", "abuja", "nigeria", "ikeja", "lekki", "ibadan", "kano", "enugu", "aba",
+    "port", "harcourt", "island", "mainland", "africa", "location", "tbd", "tba", "n/a", "na",
+    "confidential", "undisclosed", "anonymous", "not", "specified", "unspecified", "disclosed",
+    "hidden", "various", "multiple", "and", "or", "state", "ng", "full-time", "part-time",
+}
 _HASHTAG = re.compile(r"(?<!\S)#\w+")
 _HIRING_PREFIX = re.compile(r"^(?:we(?:'|’)re|we are)?\s*(?:now\s+)?hiring\b[\s:!\-–.]*", re.I)
 
@@ -75,8 +84,12 @@ def _title(lines: list[str]) -> str:
 
 def _valid_name(name: str) -> str | None:
     name = _strip_decoration(name).strip(" .,:;!?-–|")
+    if name.lower().startswith("the ") or name.lower() == "the":
+        name = name[4:].strip()
     words = name.split()
     if not name or len(words) > 7 or words[0].lower() in _NOT_A_NAME or not name[0].isupper():
+        return None
+    if all(w in _NOT_EMPLOYERS for w in re.findall(r"[a-z/][a-z/\-]*", name.lower())):
         return None
     return name
 
@@ -156,12 +169,23 @@ def _harvest_channel(session, channel: str) -> list[JobPosting]:
 
 
 def _mark_digest_only(conn, jobs: list[JobPosting]) -> None:
-    """Jobs with no extractable company must never be emailed (see module docstring)."""
-    for job in jobs:
-        if job.company is None:
-            conn.execute("UPDATE jobs SET reachability = 'digest_only' "
-                         "WHERE content_hash = ? AND reachability IS NULL", (content_hash(job),))
+    """Repair pass: every Telegram row with no company is digest-only (see module docstring).
+
+    Runs on every harvest over all such rows, not just the new ones, so a run that crashed
+    between ingest and this step is healed by the next. The IS NULL guard keeps any value
+    set later by the pipeline.
+    """
+    conn.execute("UPDATE jobs SET reachability = 'digest_only' "
+                 "WHERE source = 'telegram' AND company IS NULL AND reachability IS NULL")
     conn.commit()
+    for job in jobs:  # canary: a job we just parsed must now be marked
+        if job.company is not None:
+            continue
+        row = conn.execute("SELECT reachability FROM jobs WHERE content_hash = ?",
+                           (content_hash(job),)).fetchone()
+        if row is None or row["reachability"] is None:
+            log.warning("%s: company-less job is not marked digest_only (hash lookup missed "
+                        "or row owned by another source)", job.source_url)
 
 
 def harvest(conn, channels: list[str] | None = None) -> list[JobPosting]:
@@ -181,8 +205,9 @@ def harvest(conn, channels: list[str] | None = None) -> list[JobPosting]:
             continue
         print(f"{channel}: {len(found)} job(s)")
         jobs += found
-    if conn is not None and jobs:
-        print(ingest(conn, jobs))
+    if conn is not None:
+        if jobs:
+            print(ingest(conn, jobs))
         _mark_digest_only(conn, jobs)
     return jobs
 

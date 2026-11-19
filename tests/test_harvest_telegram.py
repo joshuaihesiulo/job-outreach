@@ -67,6 +67,15 @@ def test_company_is_none_when_post_does_not_name_one():
     ("Engagement Moderators<br/>ModSquad is recruiting remote moderators", "ModSquad"),
     ("We are hiring a nurse<br/>Our team is hiring staff", None),
     ("Senior Cloud Engineer at Moniepoint", "Moniepoint"),
+    ("Data Entry Clerk at Home", None),
+    ("Remote Customer Support at Home", None),
+    ("Marketing Manager at Confidential", None),
+    ("Dev<br/>Company: Confidential", None),
+    ("Dev<br/>Company: Remote - Lagos", None),
+    ("Dev<br/>Company: Not specified", None),
+    ("Dev<br/>Company: The Vault Recruitment", "Vault Recruitment"),
+    ("Dev<br/>Company: The", None),
+    ("Dev<br/>Company: Remote Staffing Ltd", "Remote Staffing Ltd"),
 ])
 def test_company_extraction_patterns(text, company):
     (job,) = parse_channel_html(_post(text), "c")
@@ -164,3 +173,24 @@ def test_harvest_pages_back_from_the_oldest_post_id(monkeypatch):
     monkeypatch.setattr(harvest_telegram.requests, "Session", lambda: session)
     harvest(None, ["c"])
     assert session.calls == [("https://t.me/s/c", None), ("https://t.me/s/c", {"before": 30})]
+
+
+def test_later_harvest_repairs_company_less_rows_left_unmarked_by_a_crashed_run(monkeypatch, conn):
+    conn.execute("INSERT INTO jobs (content_hash, source, source_url, company, title, body) "
+                 "VALUES ('h1', 'telegram', 'https://t.me/c/1', NULL, 't', 'b')")
+    conn.execute("INSERT INTO jobs (content_hash, source, source_url, company, title, body, reachability) "
+                 "VALUES ('h2', 'telegram', 'https://t.me/c/2', NULL, 't', 'b2', 'emailable')")
+    conn.commit()
+    monkeypatch.setattr(harvest_telegram.requests, "Session", lambda: _Session({}))
+    harvest(conn, ["c"])
+    got = {r["content_hash"]: r["reachability"] for r in conn.execute("SELECT * FROM jobs")}
+    assert got == {"h1": "digest_only", "h2": "emailable"}  # existing value is not overwritten
+
+
+def test_warns_when_a_company_less_job_ends_up_unmarked(monkeypatch, conn, caplog):
+    monkeypatch.setattr(harvest_telegram.requests, "Session",
+                        lambda: _Session({"https://t.me/s/c": _post("Hiring: PM<br/>x", "c/1")}))
+    monkeypatch.setattr(harvest_telegram, "content_hash", lambda job: "no-such-hash")
+    with caplog.at_level("WARNING", logger="harvest_telegram"):
+        harvest(conn, ["c"])
+    assert "not marked digest_only" in caplog.text
