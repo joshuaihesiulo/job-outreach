@@ -23,7 +23,7 @@ Free-mail domains (gmail.com ...) are still verified (a normal way for small emp
 receive CVs) but identify no employer: the company is NOT derived from them (jobs.company
 keeps its harvested value, or stays NULL) and the contacts.reason says so.
 
-Cooldown key: cooldown_key(conn, job_id) is the verified address's domain (full address for
+Cooldown key: cooldown_key(conn, job_id) is the verified address's registrable domain (full address for
 free-mail), else the lowercased company name, else None. Task 14 should key company_cooldowns on it.
 """
 import argparse
@@ -62,6 +62,8 @@ GENERIC_LOCALS = {"info", "hr", "careers", "career", "jobs", "job", "recruitment
 FREE_MAIL_BRANDS = {"gmail", "googlemail", "yahoo", "ymail", "rocketmail", "hotmail", "outlook",
                     "live", "msn", "icloud", "me", "aol", "proton", "protonmail", "mail", "gmx",
                     "zoho", "yandex"}
+# A brand that is itself a suffix token (acme.us.com -> "us") is not a company name.
+_SUFFIX_TOKENS = {"us", "com", "co", "net", "org", "info", "biz"}
 # Second-level labels that, under a two-letter country TLD, are part of the public suffix
 # (com.ng, co.uk, org.ng, ac.za ...). Small on purpose: no Public Suffix List dependency.
 _SECOND_LEVEL = {"com", "co", "org", "net", "edu", "gov", "ac", "sch", "ltd", "plc", "or", "ne",
@@ -157,13 +159,18 @@ def verify(address: str, body: str, employer_domain: str | None, resolver=None) 
         return "unverified"
 
 
-def _brand(domain: str) -> str:
-    """Registrable label of a domain: the label just left of the public suffix."""
+def registrable_domain(domain: str) -> str:
+    """Brand label plus public suffix: mail.acme.com.ng -> acme.com.ng, shop.acme.co.uk -> acme.co.uk."""
     labels = domain.lower().strip(".").split(".")
     drop = 1
     if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
         drop = 2
-    return labels[-drop - 1] if len(labels) > drop else labels[0]
+    return ".".join(labels[-(drop + 1):])
+
+
+def _brand(domain: str) -> str:
+    """Registrable label of a domain: the label just left of the public suffix."""
+    return registrable_domain(domain).split(".")[0]
 
 
 def is_free_mail(domain: str) -> bool:
@@ -177,10 +184,12 @@ def company_from_domain(domain: str) -> str | None:
     known second-level label is one suffix); mail.acme.com.ng -> Acme (the label just left of
     the suffix wins); acme-tech.io -> Acme Tech; short vowel-less labels become acronyms
     (mtn.com.ng -> MTN). Returns None when no clean brand exists (punycode xn-- labels, no
-    letters); callers then fall back to the harvested company.
+    letters, a suffix token like "us"/"com", a free-mail brand like "yahoo"); callers then fall
+    back to the harvested company.
     """
     brand = _brand(domain)
-    if not brand or brand.startswith("xn--") or not any(c.isalpha() for c in brand):
+    if (not brand or brand.startswith("xn--") or not any(c.isalpha() for c in brand)
+            or brand in _SUFFIX_TOKENS or brand in FREE_MAIL_BRANDS):
         return None
     words = []
     for w in re.split(r"[-_]+", brand):
@@ -233,7 +242,7 @@ def _process(conn, job, resolver) -> str:
 def cooldown_key(conn, job_id: int) -> str | None:
     """Identity for the per-client 90-day cooldown, normalised (lowercase, trimmed).
 
-    Verified corporate address -> its domain (every mailbox at an employer shares one key);
+    Verified corporate address -> its registrable domain (every mailbox and subdomain at an employer shares one key);
     verified free-mail address -> the full address (the domain names no employer);
     otherwise the company name; None when there is neither.
     """
@@ -242,7 +251,7 @@ def cooldown_key(conn, job_id: int) -> str | None:
     if row:
         address = row["address"].strip().lower()
         domain = _domain(address)
-        return address if is_free_mail(domain) else domain
+        return address if is_free_mail(domain) else registrable_domain(domain)
     job = conn.execute("SELECT company FROM jobs WHERE id = ?", (job_id,)).fetchone()
     company = (job["company"] or "").strip().lower() if job else ""
     return company or None

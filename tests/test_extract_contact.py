@@ -95,7 +95,13 @@ def test_bad_syntax_rejected():
     ("acme-tech.io", "Acme Tech"),
     ("ACME.NG", "Acme"),
     ("mtn.com.ng", "MTN"),
-    ("co.uk", "Co"),
+    ("co.uk", None),
+    ("acme.us.com", None),
+    ("acme.com.com", None),
+    ("yahoo.co.in", None),
+    ("hotmail.fr", None),
+    ("gmail.com.ng", None),
+    ("mail.yahoo.com", None),
     ("xn--80ak6aa92e.com", None),
     ("123.ng", None),
 ])
@@ -209,6 +215,25 @@ def test_cooldown_key_shared_by_mailboxes_at_one_employer(tmp_path):
     key = extract_contact.cooldown_key
     assert key(conn, j1) == key(conn, j2) == "acme.ng"
     assert key(conn, j3) == "other.ng"
+
+
+def test_cooldown_key_uses_registrable_domain_not_host(tmp_path):
+    conn = _conn(tmp_path)
+    a = _add(conn, "Send CV to jobs@mail.acme.com.ng")
+    b = _add(conn, "Send CV to hr@acme.com.ng")
+    c = _add(conn, "Send CV to x@shop.beta.co.uk")
+    d = _add(conn, "Send CV to y@beta.co.uk")
+    run(conn, resolver=_mx_ok)
+    key = extract_contact.cooldown_key
+    assert key(conn, a) == key(conn, b) == "acme.com.ng"
+    assert key(conn, c) == key(conn, d) == "beta.co.uk"
+
+
+def test_suffix_like_brand_falls_back_to_harvested_company(tmp_path):
+    conn = _conn(tmp_path)
+    jid = _add(conn, "Send CV to hr@acme.us.com", company="Harvested Co")
+    run(conn, resolver=_mx_ok)
+    assert db.get_job(conn, jid)["company"] == "Harvested Co"
 
 
 def test_cooldown_key_fallbacks_are_normalised(tmp_path):
