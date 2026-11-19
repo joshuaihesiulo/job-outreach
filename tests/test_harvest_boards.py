@@ -89,3 +89,42 @@ def test_detail_failure_keeps_list_snippet(monkeypatch):
     monkeypatch.setattr(harvest_boards, "_get", fake_get)
     jobs = harvest_boards.harvest(None, "x", detail_limit=3)
     assert jobs and all(j.body for j in jobs)
+
+
+def test_detail_parsers_warn_naming_selector_when_markup_changed(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert parse_jobberman_detail("<html><body>redesigned</body></html>") == {"body": None}
+        assert parse_myjobmag_detail("<html><body>redesigned</body></html>")["body"] is None
+    assert "article div.container" in caplog.text
+    assert "#printable" in caplog.text
+
+
+def test_jobberman_detail_warns_when_summary_marker_missing(caplog):
+    html = "<article><div class='container'>Some text without the marker</div></article>"
+    with caplog.at_level(logging.WARNING):
+        assert parse_jobberman_detail(html)["body"] == "Some text without the marker"
+    assert "Job summary" in caplog.text
+
+
+def test_harvest_replaces_snippets_with_detail_text_and_location(monkeypatch):
+    def fake_get(session, url):
+        if "/job/" in url:
+            return _read("myjobmag_detail.html")
+        if "/listings/" in url:
+            return _read("jobberman_detail.html")
+        return _read("jobberman_list.html" if "jobberman" in url else "myjobmag_list.html")
+    monkeypatch.setattr(harvest_boards, "_get", fake_get)
+    jobs = harvest_boards.harvest(None, "x", detail_limit=2)
+    mj = [j for j in jobs if j.source == "myjobmag"]
+    jb = [j for j in jobs if j.source == "jobberman"]
+    assert all("Method of Application" in j.body and j.location == "Lagos" for j in mj[:2])
+    assert all("Responsibilities" in j.body for j in jb[:2])
+    # beyond detail_limit the list snippet stays
+    assert "Method of Application" not in mj[2].body
+
+
+def test_unexpected_parser_error_does_not_abort_run(monkeypatch):
+    monkeypatch.setitem(harvest_boards.PARSERS, "jobberman", lambda html: [][0])
+    monkeypatch.setattr(harvest_boards, "_get", lambda s, u: _read("myjobmag_list.html"))
+    jobs = harvest_boards.harvest(None, "x", detail_limit=0)
+    assert jobs and all(j.source == "myjobmag" for j in jobs)

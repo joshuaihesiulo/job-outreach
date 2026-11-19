@@ -47,6 +47,10 @@ def test_salary_period_is_canonical_or_omitted():
     assert harvest_ats._salary(100, 200, "USD", "per-month-salary") == "USD 100 - 200 per month"
     assert harvest_ats._salary(100, None, "USD", "fortnightly") == "USD 100"
     assert harvest_ats._salary(None, None, "USD", "year") is None
+    assert harvest_ats._salary(15, None, "USD", "per-hour-wage") == "USD 15 per hour"
+    # compound periods are not week/month: omit the clause rather than mislabel
+    assert harvest_ats._salary(100, 200, "USD", "bi-weekly") == "USD 100 - 200"
+    assert harvest_ats._salary(100, 200, "USD", "semi-monthly") == "USD 100 - 200"
 
 
 def test_harvest_skips_ats_none_and_survives_one_failure(monkeypatch):

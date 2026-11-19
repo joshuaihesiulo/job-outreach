@@ -59,10 +59,15 @@ URLS = {
 }
 _sleep = time.sleep  # injectable so tests never really wait
 
+# Whole-string match only (after lowercasing and hyphenating): "bi-weekly" or "semi-monthly"
+# must not be read as week or month. Lever sends e.g. "per-year-salary" / "per-hour-wage".
 _PERIODS = {
     "year": "year", "annual": "year", "annually": "year", "yearly": "year",
-    "month": "month", "monthly": "month", "week": "week", "weekly": "week",
-    "day": "day", "daily": "day", "hour": "hour", "hourly": "hour",
+    "per-year": "year", "per-year-salary": "year",
+    "month": "month", "monthly": "month", "per-month": "month", "per-month-salary": "month",
+    "week": "week", "weekly": "week", "per-week": "week", "per-week-salary": "week",
+    "day": "day", "daily": "day", "per-day": "day", "per-day-salary": "day",
+    "hour": "hour", "hourly": "hour", "per-hour": "hour", "per-hour-wage": "hour",
 }
 
 
@@ -79,8 +84,7 @@ def _salary(low, high, currency=None, period=None) -> str | None:
         return None
     text = " - ".join(f"{int(v):,}" for v in (low, high) if v)
     # Canonical period word only; an unrecognised period is omitted, not passed through.
-    canon = next((_PERIODS[t] for t in re.split(r"[^a-z]+", str(period or "").lower())
-                  if t in _PERIODS), None)
+    canon = _PERIODS.get(re.sub(r"[^a-z]+", "-", str(period or "").lower()).strip("-"))
     return " ".join(p for p in (currency, text, f"per {canon}" if canon else None) if p)
 
 

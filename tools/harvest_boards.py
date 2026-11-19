@@ -143,12 +143,29 @@ def parse_myjobmag(html: str) -> list[JobPosting]:
     return jobs
 
 
+JOBBERMAN_DETAIL = "article div.container"
+JOBBERMAN_DETAIL_MARKER = "Job summary"
+MYJOBMAG_DETAIL = "#printable"
+MYJOBMAG_KEY_INFO = "ul.job-key-info li"
+
+
+def _miss_detail(source: str, selector: str) -> None:
+    log.warning("%s: detail selector %r matched nothing; keeping list snippet, markup may have changed",
+                source, selector)
+
+
 def parse_jobberman_detail(html: str) -> dict:
     """Full text of a Jobberman listing page: {"body": str | None}."""
-    box = BeautifulSoup(html, "html.parser").select_one("article div.container")
+    box = BeautifulSoup(html, "html.parser").select_one(JOBBERMAN_DETAIL)
+    if not box:
+        _miss_detail("jobberman", JOBBERMAN_DETAIL)
+        return {"body": None}
     text = _text(box)
     # Everything before "Job summary" is the header and share-button boilerplate.
-    _, sep, rest = text.partition("Job summary")
+    _, sep, rest = text.partition(JOBBERMAN_DETAIL_MARKER)
+    if not sep:
+        log.warning("jobberman: detail marker %r not found; body may include page boilerplate",
+                    JOBBERMAN_DETAIL_MARKER)
     return {"body": (rest if sep else text) or None}
 
 
@@ -156,12 +173,17 @@ def parse_myjobmag_detail(html: str) -> dict:
     """Full text of a MyJobMag job page: {"body": str | None, "location": str | None}."""
     soup = BeautifulSoup(html, "html.parser")
     location = None
-    for item in soup.select("ul.job-key-info li"):
+    for item in soup.select(MYJOBMAG_KEY_INFO):
         if _text(item.select_one(".jkey-title")) == "Location":
             location = _text(item.select_one(".jkey-info")) or None
-    return {"body": _text(soup.select_one("#printable")) or None, "location": location}
+    node = soup.select_one(MYJOBMAG_DETAIL)
+    if not node:
+        _miss_detail("myjobmag", MYJOBMAG_DETAIL)
+    return {"body": _text(node) or None, "location": location}
 
 
+# Anything a fetch or a parser can raise on odd input; one board must never abort the run.
+_CAUGHT = (requests.RequestException, ValueError, KeyError, TypeError, AttributeError, IndexError)
 PARSERS: dict[str, Callable] = {"jobberman": parse_jobberman, "myjobmag": parse_myjobmag}
 DETAIL_PARSERS: dict[str, Callable] = {"jobberman": parse_jobberman_detail,
                                        "myjobmag": parse_myjobmag_detail}
@@ -206,7 +228,7 @@ def _enrich(session, source: str, jobs: list[JobPosting], limit: int) -> None:
     for job in jobs[:limit]:
         try:
             detail = DETAIL_PARSERS[source](_get(session, job.source_url))
-        except (requests.RequestException, ValueError, AttributeError) as exc:
+        except _CAUGHT as exc:
             log.warning("%s: detail fetch failed for %s, keeping snippet (%s: %s)",
                         source, job.source_url, type(exc).__name__, exc)
             continue
@@ -228,7 +250,7 @@ def harvest(conn, query: str, detail_limit: int = DEFAULT_DETAIL_LIMIT) -> list[
         try:
             found = parser(_get(session, SEARCH_URLS[source].format(q=quote_plus(query))))
             _enrich(session, source, found, detail_limit)
-        except (requests.RequestException, ValueError, AttributeError) as exc:
+        except _CAUGHT as exc:
             log.error("%s: board failed, skipping (%s: %s)", source, type(exc).__name__, exc)
             continue
         print(f"{source}: {len(found)} job(s)")
