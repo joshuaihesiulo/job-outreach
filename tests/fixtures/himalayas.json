@@ -1,0 +1,190 @@
+{
+ "comments": "21/08/2026: Cursor pagination is now available and is the preferred way to page through the feed. Pass the nextCursor value from each response back as ?cursor=. It is faster than offset and will never return the same job twice. The offset parameter is deprecated and will be removed in a future release. 13/03/2026: The API has been updated to include the companySlug field in the response.",
+ "updatedAt": 1795093541,
+ "offset": 0,
+ "limit": 5,
+ "totalCount": 117859,
+ "nextCursor": "MjAyNi0xMS0xOVQxMzowNDoyNC43ODY5ODlafDI1NjA2ODk",
+ "jobs": [
+  {
+   "title": "Staff Field Engineer | US | Remote",
+   "excerpt": "Grafana Labs is the company behind Grafana Cloud, the fully managed observability platform trusted by more than 10,000 organizations to ensure reliability, resolve incidents faster, and optimize telemetry at scale.",
+   "companyName": "Grafana Labs",
+   "companySlug": "grafana-labs",
+   "companyLogo": "https://cdn-images.himalayas.app/3gt8m9qgtvfixh7a82o2nkx9hogm",
+   "employmentType": "Full Time",
+   "minSalary": 230000,
+   "maxSalary": 270000,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Senior"
+   ],
+   "currency": "USD",
+   "locationRestrictions": [
+    "United States"
+   ],
+   "timezoneRestrictions": [
+    -10,
+    -9,
+    -8,
+    -7,
+    -6,
+    -5,
+    14
+   ],
+   "categories": [
+    "Field-Engineer",
+    "Solutions-Engineer",
+    "Solutions-Architect",
+    "Site-Reliability-Engineer"
+   ],
+   "parentCategories": [
+    "Developer"
+   ],
+   "description": "<div class=\"content-intro\">\n<p><a href=\"https://himalayas.app/companies/grafana-labs\">Grafana Labs</a> is the company behind Grafana Cloud, the fully managed observability platform trusted by more than 10,000 organizations to ensure reliability, resolve incidents faster, and optimize telemetry at scale. Built on open source and open standards and designed for interoperability across any stack, Grafana Cloud brings AI to observability and observability to AI, giving teams (and their agents) unified visibility so they can see, understand, and act on all their disparate data, wherever it lives, and move at the speed of their ambitions. Customers, including Anthropic, Bloomberg, NVIDIA, Microsoft, and Salesforce, rely on <a href=\"https://himalayas.app/companies/grafana-labs\">Grafana Labs</a>. We are a 100% remote company with team members across 40+ countries, backed by leading investors including Lightspeed Venture Partners, Sequoia Capital, GIC, Coatue, J.P. Morgan, CapitalG, and Lead Edge Capital. Learn more at  and follow us on LinkedIn and X.</p>\n<p>We’re scaling fast and staying true to what makes us different: an open-source legacy, a global collaborative culture, and a passion for meaningful work. Our team thrives in an innovation-driven environment where transparency, autonomy, and trust fuel everything we do.</p>\n<p>You may not meet every requirement, and that’s okay. If this role excites you, we’d love you to raise your hand for what could be a truly career-defining opportunity.</p>\n</div><h3>The Opportunity:</h3><p>The Field Engineering team works closely with our Presales Solution Engineering team, as well as Product and Marketing, to ensure the SE's have the tools, collateral, enablement and experts they need to close business. If you've ever served in a Technical Presales role for a software company, you know just how much knowledge you are expected to have, demos you need to show, workshops you need to execute on, etc. The Field Engineering team maintains the backend systems, content creation and deep subject matter expertise that enables the Solution Engineering team to scale and focus on direct customer selling, community building, learning, and other adoption and revenue-focused activities. As a Staff Field Engineer, you are viewed by Sales and FE leadership as being in the top 20% of the field team, operating with little to no supervision on the company's most strategic engagements and serving as a mentor to Senior Field Engineers and Solution Engineers.</p><h3>What You'll Be Doing:</h3><ul>\n<li>Advise on and support some of Grafana's most strategic deals and customer engagements, collaborating with Solution Engineers and Observability Architects on the company's most complex technical challenges with no supervision. </li>\n<li>Serve as a company-recognized Subject Matter Expert (SME) in one area of the Grafana Platform, and deep knowledge across multiple Grafana technologies, building new reference architectures from scratch and overcoming competitive objections in the field</li>\n<li>Proven ability to craft and deliver compelling value based stories to help the sales team technically close deals.</li>\n<li>Own end-to-end creation and curation of technical training content (workshops, how-to guides, demo scripts) for one or more product areas, and establish a repeatable content review cadence in partnership with Enablement and Product Management to keep materials aligned with the product roadmap</li>\n<li>Architect, engineer, and maintain a live production environment that supports demo, workshop, and POV infrastructure at scale, ensuring reliability, security, and uptime.</li>\n<li>Act as a key influencer in product direction, helping key customers adopt newer technologies, and represent Field Engineering in Product planning cycles to surface enablement gaps and shape investment priorities</li>\n<li>Serve as a presenter for Strategic Marketing events (presentations, panels, webinars, conferences, blogs) as an ambassador for Grafana</li>\n<li>Provide technical guidance for a specific product area to Solution Engineers, Observability Architects and customers, and present best practices to customers</li>\n<li>Help update and improve product documentation, and contribute back to the organization through white papers, blogs, and product direction input</li>\n<li>Mentor Senior and Staff Solution Engineers and Field Engineers</li>\n</ul><h3>What Makes You a Great Fit:</h3><ul>\n<li>Minimum of 8+ years of related technical experience, including 2+ years in a Senior Field Engineer role (or equivalent), serving as a SRE, Developer, Architect and/or successful presales Solution Architect. OSS development experience is a plus.</li>\n<li>Excellent understanding of Grafana and associated technologies, with recognized Subject Matter Expert (SME) depth in at least one area of the Grafana Platform; deep working knowledge across multiple technologies in the Observability space (e.g. Grafana, Loki, Prometheus, Tempo, Elastic, Splunk, Datadog, etc.)</li>\n<li>Expert-level knowledge in at least one adjacent domain (e.g. IoT, AI/ML) beyond the core observability stack, and demonstrated domain knowledge across the broader Grafana Ecosystem</li>\n<li>Has created and maintained at least one product training asset (workshop, guide, or structured content) that has been adopted by the broader technical field organization</li>\n<li>Demonstrated experience partnering cross-functionally with Product Management and Engineering to produce and maintain field-facing enablement content and influence roadmap priorities</li>\n<li>Comfortable with at least one modern programming language, and a strong understanding of the modern software development lifecycle, including debugging and investigation</li>\n<li>Working familiarity with Linux, including common tools</li>\n<li>Practical experience using AI tools to generate and review code and to accelerate day-to-day tasks, while retaining full ownership of final decisions and quality criteria for the resulting work</li>\n<li>Able to architect a modern application on one of the primary cloud providers (AWS, Azure or GCP), including IaC tools such as Terraform, understanding the tradeoffs between build vs. buy, and the technologies that make up that architecture such as Kubernetes, Docker, Serverless, Microservices and more</li>\n<li>Proven track record building and delivering strategic technical content (workshops, demos, decks, webinars, videos) for technical audiences, including complex POVs and content that overcomes competitive objections</li>\n<li>Deep understanding of the sales process, with the ability to anticipate and proactively address challenges in complex, strategic sales cycles</li>\n</ul><div>\n<h3>Compensation &amp; Rewards:</h3>\n<p>In the United States, the OTE (On-Target Earnings) compensation range for this role is $230,000 - $270,000. Actual compensation may vary based on level, experience, and skillset as assessed throughout the interview process. All of our roles include Restricted Stock Units (RSUs), giving every team member ownership in <a href=\"https://himalayas.app/companies/grafana-labs\">Grafana Labs</a>' success. We believe in shared outcomes—RSUs help us stay aligned and invested as we scale globally.</p>\n</div><div><div><p><em>*Compensation ranges are country specific. If you are applying for this role from a different location than listed above, your recruiter will discuss your specific market’s defined pay range &amp; benefits at the beginning of the process.</em></p></div></div><div class=\"content-conclusion\">\n<div>\n<p><em>*Compensation ranges are country specific. If you are applying for this role from a different location than listed above, your recruiter will discuss your specific market’s defined pay range &amp; benefits at the beginning of the process.</em></p>\n<h3>Why You’ll Thrive at <a href=\"https://himalayas.app/companies/grafana-labs\">Grafana Labs</a>:</h3>\n<ul>\n<li>\n<strong>100% Remote, Global Culture - </strong>As a remote-only company, we bring together talent from around the world, united by a culture of collaboration and shared purpose.</li>\n<li>\n<strong>Scaling Organization</strong> – Tackle meaningful work in a high-growth, ever-evolving environment.</li>\n<li>\n<strong>Transparent Communication</strong> – Expect open decision-making and regular company-wide updates.</li>\n<li>\n<strong>Innovation-Driven</strong> – Autonomy and support to ship great work and try new things.</li>\n<li>\n<strong>Open Source Roots</strong> – Built on community-driven values that shape how we work.</li>\n<li>\n<strong>Empowered Teams</strong> – High trust, low ego culture that values outcomes over optics.</li>\n<li>\n<strong>Career Growth Pathways</strong> – Defined opportunities to grow and develop your career.</li>\n<li>\n<strong>Approachable Leadership</strong> – Transparent execs who are involved, visible, and human.</li>\n<li>\n<strong>Passionate People</strong> – Join a team of smart, supportive folks who care deeply about what they do.</li>\n<li>\n<strong>In-Person onboarding </strong>- We want you to thrive from day 1 with your fellow new ‘Grafanistas’ to learn all about what we do and how we do it. </li>\n<li>\n<strong>Balance is Key</strong> - We operate a global annual leave policy of 30 days per annum. 3 days of your annual leave entitlement are reserved for Grafana Shutdown Days to allow the team to really disconnect. <em>*We will comply with local legislation where applicable.</em>\n</li>\n</ul>\n<p><strong>Equal Opportunity Employer:</strong><em><a href=\"https://himalayas.app/companies/grafana-labs\">Grafana Labs</a> is an equal opportunities employer. We welcome applications from everyone regardless of race, colour, nationality, origin, caste, sex, gender reassignment identity or expression, sexual orientation, age, religion or belief, disability, veteran status, genetic information, pregnancy, maternity, marital, family or carer status, or any other characteristic which is protected by local law. We believe that equality and diversity build a strong organisation, and we work hard to ensure that is the foundation of our organisation as we grow.</em></p>\n<p><em><a href=\"https://himalayas.app/companies/grafana-labs\">Grafana Labs</a> may utilize AI tools in its recruitment process to assist in matching information provided in CVs to job postings. The recruitment team will continue to review inbound CVs manually to identify alignment with current openings.</em></p>\n</div>\n<div><em>For information about how your personal data is used once you’ve applied to a job, check out our privacy policy. </em></div>\n</div><p>Originally posted on <a href=\"https://himalayas.app\">Himalayas</a></p>",
+   "pubDate": 1795093541,
+   "expiryDate": 1800277539,
+   "applicationLink": "https://himalayas.app/companies/grafana-labs/jobs/staff-field-engineer-us-remote?utm_source=api",
+   "guid": "https://himalayas.app/companies/grafana-labs/jobs/staff-field-engineer-us-remote"
+  },
+  {
+   "title": "Senior Cloud Infrastructure Engineer",
+   "excerpt": "Job Description – Senior Cloud Infrastructure Engineer Location: Remote – Working EST (US Eastern Time Zone) Contract Duration: 12 Months (Dedicated, Full-Time Role) Experience: 15+ Years Role Purpose We are seeking a highly experienced and technically skilled Senior Cloud Infrastructure Engineer with extensive expertise in Microsoft Azure, enterprise infrastructure and Microsoft technologies.",
+   "companyName": "Optimal Growth Technologies",
+   "companySlug": "optimal-growth-technologies",
+   "companyLogo": "",
+   "employmentType": "Contractor",
+   "minSalary": null,
+   "maxSalary": null,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Senior"
+   ],
+   "currency": null,
+   "locationRestrictions": [
+    "South Africa"
+   ],
+   "timezoneRestrictions": [
+    2
+   ],
+   "categories": [
+    "Cloud-Infrastructure-Engineer",
+    "Senior-Cloud-Infrastructure-Engineer",
+    "Azure-Cloud-Engineer",
+    "Cloud-Solutions-Architect",
+    "Infrastructure-Engineer"
+   ],
+   "parentCategories": [
+    "Developer"
+   ],
+   "description": "<p><strong>Job Description – Senior Cloud Infrastructure Engineer</strong></p><p><strong>Location: Remote – Working EST (US Eastern Time Zone)</strong></p><p><strong>Contract Duration: 12 Months (Dedicated, Full-Time Role)</strong></p><h3>Experience: 15+ Years</h3><h3>Role Purpose</h3><p>We are seeking a highly experienced and technically skilled Senior Cloud Infrastructure Engineer with extensive expertise in Microsoft Azure, enterprise infrastructure and Microsoft technologies.</p><p>The successful candidate will be responsible for designing, implementing, managing and optimising complex cloud and hybrid infrastructure environments. This is a senior, hands-on technical role requiring strong solution architecture capabilities, advanced troubleshooting skills and the ability to deliver secure, scalable and high-performing infrastructure solutions.</p><p>The ideal candidate will combine strategic solution design and architecture expertise with hands-on engineering experience.</p><h3>Key Responsibilities</h3><ul>\n<li>Design, implement and maintain enterprise Microsoft Azure cloud infrastructure.</li>\n<li>Develop scalable, secure and highly available cloud and hybrid infrastructure solutions.</li>\n<li>Lead technical solution design, architecture and infrastructure modernisation initiatives.</li>\n<li>Configure, deploy and manage Microsoft technologies, including Windows Server, Active Directory, Microsoft 365 and related services.</li>\n<li>Manage Azure networking, virtual machines, storage, identity and security configurations.</li>\n<li>Support cloud migrations, infrastructure upgrades and optimisation projects.</li>\n<li>Troubleshoot complex infrastructure, cloud and system performance issues.</li>\n<li>Implement best practices for disaster recovery, backup, security and business continuity.</li>\n<li>Collaborate with technical teams, architects and business stakeholders to deliver infrastructure solutions.</li>\n<li>Produce technical documentation, architecture designs and implementation plans.</li>\n<li>Provide advanced technical support and guidance across cloud and infrastructure environments.</li>\n</ul><h3>Minimum Requirements</h3><ul>\n<li>15+ years of extensive experience in IT infrastructure, cloud engineering and enterprise technology environments.</li>\n<li>Strong hands-on expertise in Microsoft Azure cloud infrastructure.</li>\n<li>Advanced knowledge of Microsoft technologies and enterprise infrastructure solutions.</li>\n<li>Proven experience in solution design, architecture and technical implementation.</li>\n<li>Strong understanding of cloud networking, identity management, security and hybrid infrastructure.</li>\n<li>Experience with infrastructure migrations, deployments and optimisation</li>\n<li>Advanced troubleshooting and problem-solving capabilities.</li>\n<li>Excellent verbal and written communication skills.</li>\n<li>Ability to work independently in a fully remote environment.</li>\n<li>Must be available to work US Eastern Time Zone (EST/EDT) business hours.</li>\n</ul><h3>Preferred Technical Skills &amp; Certifications</h3><ul>\n<li>Microsoft Certified: Azure Solutions Architect Expert</li>\n<li>Microsoft Certified: Azure Administrator Associate</li>\n<li>Microsoft Certified: Azure Network Engineer Associate</li>\n<li>Azure Virtual Machines, Networking, Storage and Entra ID</li>\n<li>Microsoft 365, Windows Server and Active Directory</li>\n<li>Infrastructure as Code (Terraform, ARM Templates or Bicep)</li>\n<li>PowerShell scripting and automation</li>\n<li>Azure Backup, Site Recovery and disaster recovery solutions</li>\n</ul><h3>Key Competencies</h3><ul>\n<li>Advanced cloud infrastructure engineering</li>\n<li>Enterprise solution architecture and design</li>\n<li>Strong hands-on technical delivery</li>\n<li>Analytical thinking and complex troubleshooting</li>\n<li>Excellent communication and stakeholder engagement</li>\n<li>Ability to work independently and manage priorities</li>\n<li>Strong documentation and technical leadership skills</li>\n<li>Adaptability in complex enterprise environments</li>\n</ul><p>Originally posted on <a href=\"https://himalayas.app\">Himalayas</a></p>",
+   "pubDate": 1795093514,
+   "expiryDate": 1800277513,
+   "applicationLink": "https://himalayas.app/companies/optimal-growth-technologies/jobs/senior-cloud-infrastructure-engineer?utm_source=api",
+   "guid": "https://himalayas.app/companies/optimal-growth-technologies/jobs/senior-cloud-infrastructure-engineer"
+  },
+  {
+   "title": "Country SME - Program Compliance (ICO)",
+   "excerpt": "What You’ll Do As a Country SME within Avalara's International Compliance Operations team, you'll help ensure accurate, scalable VAT compliance delivery across multiple European jurisdictions while supporting the future of automated compliance solutions.",
+   "companyName": "Avalara",
+   "companySlug": "avalara",
+   "companyLogo": "https://cdn-images.himalayas.app/i48z1nnj21ax5qzvo9v2czh1u83w",
+   "employmentType": "Full Time",
+   "minSalary": null,
+   "maxSalary": null,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Senior"
+   ],
+   "currency": null,
+   "locationRestrictions": [
+    "United Kingdom"
+   ],
+   "timezoneRestrictions": [
+    0
+   ],
+   "categories": [
+    "Tax-Compliance-Specialist",
+    "VAT-Specialist",
+    "Tax-Compliance-Manager",
+    "Indirect-Tax-Specialist"
+   ],
+   "parentCategories": [],
+   "description": "<h3>What You’ll Do</h3><p>As a Country SME within <a href=\"https://himalayas.app/companies/avalara\">Avalara</a>'s International Compliance Operations team, you'll help ensure accurate, scalable VAT compliance delivery across multiple European jurisdictions while supporting the future of automated compliance solutions. This role combines deep VAT expertise with operational leadership, helping customers navigate complex compliance requirements while partnering with Product, Engineering, and Tax Technology teams to improve automation and digital filing capabilities. You'll play a key role in managing compliance risk, strengthening audit readiness, and improving how compliance services are delivered at scale. </p><h3>What Your Responsibilities Will Be</h3><ul><li>Be a subject matter expert for VAT compliance across one or more EU jurisdictions </li></ul><ul><li>Manage complex VAT cases, including audits, disputes, and escalations </li></ul><ul><li>Lead communication with tax authorities, including registrations, filings, enquiries, and penalty challenges </li></ul><ul><li>Represent <a href=\"https://himalayas.app/companies/avalara\">Avalara</a> in interactions with tax authorities, including audit participation (remote or in person across European jurisdictions) </li></ul><ul><li>Support delivery teams in resolving complex VAT compliance issues </li></ul><ul><li>Provide expert guidance on VAT legislation, rulings, and compliance requirements </li></ul><ul><li>Collaborate with Product, Engineering, and Tax Technology teams on automation and compliance solutions </li></ul><ul><li>Supporting development of automated VAT return submission processes via APIs and other digital channels </li></ul><ul><li>Contribute to development of scalable compliance models, including self-service approaches </li></ul><ul><li>Identify and implement process improvements to increase efficiency and reduce risk </li></ul><ul><li>Support the creation and maintenance of SOPs and compliance documentation </li></ul><ul><li>Keep up to date with legislative changes and sharing insights across teams </li></ul><ul><li>Mentor team members and raising technical capability across the organisation </li></ul><h3>What You'll Need to be Successful</h3><ul><li>Bachelor's degree in Tax, Finance, Accounting, or a related discipline </li></ul><ul><li>5+ years of relevant VAT compliance experience within EU jurisdictions </li></ul><ul><li>Proven experience managing complex VAT cases, audits, and tax authority interactions </li></ul><ul><li>Strong knowledge of EU VAT legislation and compliance processes </li></ul><ul><li>Experience working with tax authorities across one or more EU jurisdictions </li></ul><ul><li>Strong analytical skills with the ability to interpret complex tax regulations </li></ul><ul><li>Experience engaging with tax authorities and clients </li></ul><ul><li>Ability to manage multiple priorities in a fast-paced environment </li></ul><ul><li>Proven Eexperience using AI or automation tools to improve efficiency, accuracy, or decision-making in compliance or operational workflows </li></ul><ul><li>Additional European languages would be highly beneficial. </li></ul><h3>\n<a href=\"https://himalayas.app/companies/avalara\">Avalara</a> is an AI-first Company</h3><p>AI is embedded in our workflows, decision-making, and products.  Success here requires embracing AI as an essential capability.</p><ul>\n<li><p>You’ll bring experience using AI and AI-related technologies, ready to thrive here.</p></li>\n<li><p>You’ll apply AI every day to business challenges - improving efficiency, contributing solutions, and driving results for your team, our company, and our customers.</p></li>\n<li><p>You’ll grow with AI by staying curious about new trends and best practices, and by sharing what you learn so others can benefit too.</p></li>\n</ul><h3>How We'll Take Care of You</h3><p>Total Rewards </p><p>In addition to a great compensation package, paid time off, and paid parental leave, many <a href=\"https://himalayas.app/companies/avalara\">Avalara</a> employees are eligible for bonuses. </p><p>Health &amp; Wellness Benefits vary by location but generally include private medical, life, and disability insurance. </p><p>Inclusive culture and diversity <a href=\"https://himalayas.app/companies/avalara\">Avalara</a> strongly supports diversity, equity, and inclusion, and is committed to integrating them into our business practices and our organizational culture. We also have a total of 8 employee-run resource groups, each with senior leadership and exec sponsorship. </p><h3>What You Need To Know About <a href=\"https://himalayas.app/companies/avalara\">Avalara</a>\n</h3><p>We’re defining the relationship between tax and tech.</p><p>We’ve already built an industry-leading cloud compliance platform, processing over 54 billion customer API calls and over 6.6 million tax returns a year. Our growth is real - we're a billion dollar business - and we’re not slowing down until we’ve achieved our mission - to be part of every transaction in the world.</p><p>We’re bright, innovative, and disruptive, like the orange we love to wear. It captures our quirky spirit and optimistic mindset. It shows off the culture we’ve designed, that empowers our people to win. We’ve been different from day one. Join us, and your career will be too.</p><h3>We’re An Equal Opportunity Employer</h3><p>Supporting diversity and inclusion is a cornerstone of our company — we don’t want people to fit into our culture, but to enrich it. All qualified candidates will receive consideration for employment without regard to race, color, creed, religion, age, gender, national orientation, disability, sexual orientation, US Veteran status, or any other factor protected by law. If you require any reasonable adjustments during the recruitment process, please let us know.</p><p>Originally posted on <a href=\"https://himalayas.app\">Himalayas</a></p>",
+   "pubDate": 1795093492,
+   "expiryDate": 1800277491,
+   "applicationLink": "https://himalayas.app/companies/avalara/jobs/country-sme-program-compliance-ico?utm_source=api",
+   "guid": "https://himalayas.app/companies/avalara/jobs/country-sme-program-compliance-ico"
+  },
+  {
+   "title": "Freelance Wrap Designer",
+   "excerpt": "At Ghost Sherpa, we connect exceptional talent with the world's most exciting brands.",
+   "companyName": "Ghost Sherpa",
+   "companySlug": "ghost-sherpa",
+   "companyLogo": "",
+   "employmentType": "Contractor",
+   "minSalary": null,
+   "maxSalary": null,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Mid-level"
+   ],
+   "currency": null,
+   "locationRestrictions": [
+    "Argentina"
+   ],
+   "timezoneRestrictions": [
+    -3
+   ],
+   "categories": [
+    "Vehicle-Wrap-Design",
+    "Graphic-Designer",
+    "Freelance-Designer"
+   ],
+   "parentCategories": [
+    "Design"
+   ],
+   "description": "<p><strong>At <a href=\"https://himalayas.app/companies/ghost-sherpa\">Ghost Sherpa</a>, we connect exceptional talent with the world's most exciting brands. Are you our next Freelance Wrap Designer?</strong></p><h3>ABOUT THE ROLE</h3><p>We're looking for a Freelance Vehicle Wrap Designer to support a US-based vehicle wrap company on a project basis. You'll turn client briefs into strong full and partial wrap concepts for commercial vehicles, present them as realistic mockups on the templates we provide, and handle revisions through to final files.</p><h3>WHAT WE'RE LOOKING FOR</h3><ul>\n<li>3+ years of wrap designer experience.</li>\n<li>A portfolio with at least 3 vehicle wrap, fleet graphics or large-format projects.</li>\n<li>Experience working with vehicle templates (The Bad Wrap, Pro Vehicle Outlines or similar).</li>\n<li>Ability to turn limited briefs into strong concepts and deliver first drafts within 2 to 3 business days.</li>\n<li>Fluent English, strong self-management and excellent attention to detail.</li>\n<li>Nice to have: pre-press experience and knowledge of how wraps are installed.</li>\n</ul><h3>WHAT'S IN IT FOR YOU</h3><ul>\n<li>Vanguard company with US-based clients</li>\n<li>Competitive USD compensation</li>\n<li>Challenging, high-impact projects</li>\n<li>Growth opportunities within an innovative and collaborative environment </li>\n</ul><h3>WORK SETUP</h3><ul>\n<li>Freelance Contractor</li>\n<li>Schedule: Project-based, on-demand hours (no minimum commitment). At least 4 hours of overlap with US Eastern or Central Time, Monday to Friday.</li>\n<li>Remote 100%</li>\n</ul><h3>READY TO APPLY?</h3><p>Send your resume and portfolio to  with the subject line \"Freelance Wrap Designer\"</p><p>Originally posted on <a href=\"https://himalayas.app\">Himalayas</a></p>",
+   "pubDate": 1795093492,
+   "expiryDate": 1800277491,
+   "applicationLink": "https://himalayas.app/companies/ghost-sherpa/jobs/freelance-wrap-designer?utm_source=api",
+   "guid": "https://himalayas.app/companies/ghost-sherpa/jobs/freelance-wrap-designer"
+  },
+  {
+   "title": "Lead Software Engineer – Platform Engineering, Distributed Systems & Resiliency",
+   "excerpt": "Build the engineering foundations that thousands of developers rely on every day.",
+   "companyName": "JPM Unternehmensgruppe",
+   "companySlug": "jpm-unternehmensgruppe",
+   "companyLogo": "https://cdn-images.himalayas.app/zia3tw2pi4r34pugmtqdx0nnza07",
+   "employmentType": "Full Time",
+   "minSalary": null,
+   "maxSalary": null,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Senior"
+   ],
+   "currency": null,
+   "locationRestrictions": [
+    "India"
+   ],
+   "timezoneRestrictions": [
+    5.5
+   ],
+   "categories": [
+    "Software-Engineer",
+    "Platform-Engineer",
+    "Cloud-Engineer",
+    "Site-Reliability-Engineer",
+    "Distributed-Systems-Engineer"
+   ],
+   "parentCategories": [
+    "Developer"
+   ],
+   "description": "<p>Build the engineering foundations that thousands of developers rely on every day. Shape a modern platform with strong automation, resilience, and measurable reliability, leveraging your expertise in infrastructure and distributed systems.</p><p>As a Lead Software Engineer at JPMorganChase within the Chief Technology Office team, you will design, build, and operate enterprise Source Code Management services, such as GitLab. You will create secure, scalable platform capabilities that reduce manual effort through automation and self-service. You will own service health end-to-end, from architecture and implementation to safe change, resilience, and continuous improvement. You will partner across engineering, cloud, security, and infrastructure teams to deliver dependable developer experiences, with a focus on building for resiliency and operating at scale.</p><h3>Job responsibilities</h3><ul>\n<li>Lead architecture and implementation of Source Code Management platform capabilities, translating developer and service needs into durable software and infrastructure solutions</li>\n<li>Build and maintain automation, APIs, deployment tooling, and self-service workflows for provisioning, configuration, upgrades, patching, recovery, and decommissioning</li>\n<li>Write and review production-quality code in Python, Java, or Go, applying secure coding, testing, and maintainability practices</li>\n<li>Design Amazon Web Services architectures across compute, networking, identity, databases, storage, and encryption using services and patterns appropriate to each environment</li>\n<li>Implement Infrastructure as Code with Terraform and establish repeatable, reviewable, and compliant platform changes</li>\n<li>Define and use service-level indicators and objectives for availability, latency, errors, capacity, and recovery, and build actionable observability with metrics, logs, traces, and alerts</li>\n<li>Plan capacity and performance using workload evidence, scaling characteristics, dependency limits, and headroom, and run load and resilience tests in non-production environments</li>\n<li>Design and validate high-availability and disaster-recovery capabilities, including backup and restore, regional recovery, failover and failback, and documented recovery objectives</li>\n<li>Lead incident response for supported services, drive technical diagnosis and mitigation, and deliver blameless reviews with tracked engineering actions that reduce recurrence</li>\n<li>Engineer for resiliency and scale, architecting solutions that operate reliably under high load and complex conditions</li>\n<li>Drives team adoption of enterprise-authorized AI-assisted engineering practices within the work environment to improve code quality, delivery speed, and operational outcomes (e.g., AI-assisted code review/refactoring, test strategy acceleration, incident/root-cause analysis support), while establishing consistent validation standards (secure coding, peer review, automated testing) and promoting reuse of effective patterns across the team.</li>\n<li>Applies knowledge of tools within the Software Development Life Cycle toolchain, including enterprise-authorized AI-assisted development and automation capabilities, to improve the value realized by automation.</li>\n</ul><h3>Required qualifications, capabilities and skills</h3><ul>\n<li>Formal training or certification on software engineering concepts and 5+ years applied experience</li>\n<li>Hands on experience in designing, building, and operating production services or developer platforms</li>\n<li>Proficiency in at least one of Python, Java, or Go with experience building automation and service code supported in production</li>\n<li>Experience designing distributed systems and cloud platforms for availability, resilience, performance, and controlled failure</li>\n<li>Hands-on experience with Amazon Web Services services across compute, networking, identity and access management, databases, object storage, and key management</li>\n<li>Experience with relational databases, including PostgreSQL, covering performance, replication, schema migrations, backup and restore, and capacity planning</li>\n<li>Experience with container platforms, including Kubernetes and Amazon Elastic Kubernetes Service or Amazon Elastic Container Service with AWS Fargate</li>\n<li>Demonstrated experience leading effective use of approved AI-assisted software development tools (e.g., for coding, code review, test acceleration, troubleshooting) with the ability to set team expectations for validating AI outputs for correctness, performance, and security.</li>\n<li>Strong understanding of responsible AI use in engineering workflows, including data sensitivity considerations, secure handling of inputs/outputs, and adherence to resiliency and security expectations; experience coaching engineers on safe, compliant adoption within delivery practices</li>\n<li>Practical experience with Terraform, including reusable modules, state management, review practices, and deployment pipelines</li>\n<li>Experience defining or operating monitoring, alerting, capacity signals, and recovery measures using service-level indicators and service-level objectives</li>\n<li>Specialization in infrastructure areas such as distributed storage, databases, or operating at scale, with exposure to technologies from startups or large enterprises</li>\n</ul><h3>Preferred qualifications, capabilities and skills</h3><ul>\n<li>Experience with enterprise Git platforms and workflows, including GitLab, GitHub, or Bitbucket</li>\n<li>Experience operating stateful platforms using PostgreSQL or Amazon Aurora, Redis, object storage, replication, and data recovery</li>\n<li>Experience designing or operating multi-Availability Zone or multi-region architectures, including regional failover and recovery exercises</li>\n<li>Familiarity with observability platforms and practices such as Prometheus, Grafana, OpenTelemetry, Dynatrace, or Splunk</li>\n</ul><p>Originally posted on <a href=\"https://himalayas.app\">Himalayas</a></p>",
+   "pubDate": 1795093464,
+   "expiryDate": 1800277464,
+   "applicationLink": "https://himalayas.app/companies/jpm-unternehmensgruppe/jobs/lead-software-engineer-platform-engineering-distributed-systems-resiliency?utm_source=api",
+   "guid": "https://himalayas.app/companies/jpm-unternehmensgruppe/jobs/lead-software-engineer-platform-engineering-distributed-systems-resiliency"
+  }
+ ]
+}
