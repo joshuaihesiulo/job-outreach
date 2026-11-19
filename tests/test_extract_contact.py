@@ -175,13 +175,45 @@ def test_no_address_writes_no_row_and_counts_none(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 0
 
 
-def test_free_mail_address_never_names_a_company(tmp_path):
+def test_free_mail_is_verified_but_never_names_a_company(tmp_path):
     conn = _conn(tmp_path)
     jid = _add(conn, "Send CV to recruiter@gmail.com", reach="digest_only")
     stats = run(conn, CLIENT, resolver=_mx_ok)
-    assert stats["verified"] == 0 and stats["unverified"] == 1
+    assert stats == {"verified": 1, "unverified": 0, "none": 0}
     job = db.get_job(conn, jid)
-    assert job["company"] is None and job["reachability"] == "digest_only"
+    assert job["company"] is None and job["reachability"] is None
+    row = conn.execute("SELECT confidence, reason FROM contacts WHERE job_id=?", (jid,)).fetchone()
+    assert row["confidence"] == "verified" and "not domain-derived" in row["reason"]
+
+
+def test_free_mail_keeps_harvested_company(tmp_path):
+    conn = _conn(tmp_path)
+    jid = _add(conn, "Send CV to hr.zenith@yahoo.com", company="Zenith Foods")
+    run(conn, CLIENT, resolver=_mx_ok)
+    assert db.get_job(conn, jid)["company"] == "Zenith Foods"
+    assert conn.execute("SELECT confidence FROM contacts WHERE job_id=?", (jid,)).fetchone()[0] == "verified"
+
+
+def test_cooldown_key_is_address_so_gmail_jobs_do_not_share_a_key(tmp_path):
+    conn = _conn(tmp_path)
+    j1 = _add(conn, "Send CV to one@gmail.com")
+    j2 = _add(conn, "Send CV to two@gmail.com")
+    run(conn, CLIENT, resolver=_mx_ok)
+    assert extract_contact.cooldown_key(conn, j1) == "one@gmail.com"
+    assert extract_contact.cooldown_key(conn, j2) == "two@gmail.com"
+
+
+def test_cooldown_key_corporate_address_and_fallbacks(tmp_path):
+    conn = _conn(tmp_path)
+    corp = _add(conn, "Send CV to jobs@acme.ng")
+    named = _add(conn, "Apply via website", company="Beta Ltd")
+    nothing = _add(conn, "Apply via website too")
+    unverified = _add(conn, "Send CV to x@nomx.ng", company="Gamma")
+    run(conn, CLIENT, resolver=lambda d: d != "nomx.ng")
+    assert extract_contact.cooldown_key(conn, corp) == "jobs@acme.ng"
+    assert extract_contact.cooldown_key(conn, named) == "Beta Ltd"
+    assert extract_contact.cooldown_key(conn, nothing) is None
+    assert extract_contact.cooldown_key(conn, unverified) == "Gamma"
 
 
 def test_mx_cached_per_domain_and_dns_failure_isolated(tmp_path):

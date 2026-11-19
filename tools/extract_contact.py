@@ -19,7 +19,12 @@ not literally in the body is rejected even when the domain matches the employer.
 Company authority: when an address is verified the company becomes company_from_domain(its
 domain), overriding whatever the harvester guessed from text, and a harvest-time
 reachability='digest_only' mark is cleared back to NULL (the dispatch gate decides afresh).
-Free-mail domains (gmail.com ...) identify no employer, so such an address is never verified.
+Free-mail domains (gmail.com ...) are still verified (a normal way for small employers to
+receive CVs) but identify no employer: the company is NOT derived from them (jobs.company
+keeps its harvested value, or stays NULL) and the contacts.reason says so.
+
+Cooldown key: cooldown_key(conn, job_id) is the verified address when the job has one, else
+the company name, else None. Task 14 should key company_cooldowns on it.
 """
 import argparse
 import logging
@@ -134,9 +139,10 @@ def _assess(address: str, body: str, employer_domain: str | None, resolver) -> t
         return "rejected", "domain has no MX record"
     if not (verbatim or domain_match):
         return "unverified", "address not in the posting and domain is not the employer's"
+    why = "verbatim in posting" if verbatim else "domain matches employer"
     if domain in FREE_MAIL:
-        return "unverified", "free-mail domain identifies no employer"
-    return "verified", "verbatim in posting" if verbatim else "domain matches employer"
+        why += "; company not domain-derived (free-mail domain)"
+    return "verified", why
 
 
 def verify(address: str, body: str, employer_domain: str | None, resolver=None) -> str:
@@ -185,11 +191,24 @@ def _process(conn, job, resolver) -> str:
     conn.execute("INSERT INTO contacts (job_id, address, confidence, reason) VALUES (?, ?, ?, ?)",
                  (job["id"], address, confidence, reason))
     if confidence == "verified":
+        domain = _domain(address)
+        # Free-mail: keep the harvested company (or NULL); never "Gmail".
+        company = job["company"] if domain in FREE_MAIL else company_from_domain(domain)
         conn.execute("UPDATE jobs SET company = ?, "
                      "reachability = CASE WHEN reachability = 'digest_only' THEN NULL ELSE reachability END "
-                     "WHERE id = ?", (company_from_domain(_domain(address)), job["id"]))
+                     "WHERE id = ?", (company, job["id"]))
     conn.commit()
     return "verified" if confidence == "verified" else "unverified"
+
+
+def cooldown_key(conn, job_id: int) -> str | None:
+    """Identity for the 90-day cooldown: the job's verified address, else its company, else None."""
+    row = conn.execute("SELECT address FROM contacts WHERE job_id = ? AND confidence = 'verified' "
+                       "ORDER BY id LIMIT 1", (job_id,)).fetchone()
+    if row:
+        return row["address"].lower()
+    job = conn.execute("SELECT company FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    return job["company"] if job and job["company"] else None
 
 
 def run(conn, client: ClientConfig, resolver=None) -> dict:
@@ -200,7 +219,7 @@ def run(conn, client: ClientConfig, resolver=None) -> dict:
     lookup = _cached(resolver or default_resolver)
     stats = {"verified": 0, "unverified": 0, "none": 0}
     jobs = conn.execute(
-        "SELECT id, body, employer_domain FROM jobs "
+        "SELECT id, body, employer_domain, company FROM jobs "
         "WHERE status NOT IN ('sent', 'send_failed', 'queued', 'drafted') "
         "AND id NOT IN (SELECT job_id FROM contacts) ORDER BY id").fetchall()
     for job in jobs:
