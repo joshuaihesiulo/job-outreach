@@ -13,13 +13,17 @@ Output: render() returns out_path. The CLI prints it. Raises RenderError, and wr
 
 Template (A4, fixed; the model never chooses layout): name, headline, contact line (email,
 phone, links), then Summary, Experience, Projects, Skills, Education. Roles are drawn by end
-date, newest first (open-ended first, unreadable dates last, ties keep incoming order;
-bullets keep the order given). A section with nothing in it is omitted, heading included. Pages break automatically, so a long CV runs onto more
-pages rather than being cut; every string wraps inside the margins and none is shortened.
+date, newest first (open-ended first, unreadable dates last, then later start first, then
+incoming order; bullets keep the order given). A section with nothing in it is omitted,
+heading included. Pages break automatically, so a long CV runs onto more pages rather than
+being cut; every string wraps inside the margins and none is shortened. The PDF is written
+atomically, so a failed write never leaves a truncated file at out_path.
 """
 import argparse
 import json
+import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
@@ -35,7 +39,7 @@ MARGIN = 18  # mm
 INDENT = 5
 REQUIRED = ("name", "email", "phone", "headline", "summary", "roles", "projects", "skills",
             "education", "links")
-ROLE_KEYS = ("employer", "title", "start", "end", "bullets")
+ROLE_KEYS = ("employer", "title", "bullets")  # start/end are presentation; they degrade
 
 
 class RenderError(Exception):
@@ -54,21 +58,28 @@ def _text_list(value, where: str) -> list[str]:
     return [t for t in (_text(v, f"{where}[{i}]") for i, v in enumerate(value)) if t]
 
 
-def _dates(item: dict) -> str:
-    start, end = (_text(item.get(k, ""), k) for k in ("start", "end"))
-    return " – ".join(p for p in (start, end) if p)
+def _loose(value) -> str:
+    """A date field is presentation only (Task 11 validates the real dates), so it never
+    raises: None or a missing value is empty, a number becomes text."""
+    if value is None or isinstance(value, bool):
+        return ""
+    return str(value).replace("\t", " ").strip()
 
 
-_PRESENT = {"present", "current", "now", "ongoing", "to date"}
+_OPEN_ENDED = re.compile(r"\b(present|current|now|ongoing|to date)\b", re.I)
+_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 
 
-def _recency(end: str) -> tuple[int, int]:
-    """Sort key, smallest first: open-ended roles, then end year descending, then roles whose
-    end cannot be read. Never raises; this is presentation only."""
-    if not end or end.lower() in _PRESENT:
-        return (0, 0)
-    year = re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", end)
-    return (1, -int(year.group())) if year else (2, 0)
+def _recency(start: str, end: str) -> tuple[int, int, int]:
+    """Sort key, smallest first: open-ended roles, then latest end year (the last year in the
+    text, so "2021-2023" is 2023), then roles whose end cannot be read; within a tie, the later
+    start year first. Never raises; this is presentation only."""
+    starts = _YEAR.findall(start)
+    later_start = -int(starts[-1]) if starts else 0
+    if not end or _OPEN_ENDED.search(end):
+        return (0, 0, later_start)
+    years = _YEAR.findall(end)
+    return (1, -int(years[-1]), later_start) if years else (2, 0, later_start)
 
 
 def _prepare(cv: dict) -> dict:
@@ -93,12 +104,13 @@ def _prepare(cv: dict) -> dict:
         for k in ROLE_KEYS:
             if k not in r:
                 raise RenderError(f"roles[{i}] is missing {k}")
-        title, dates = _text(r["title"], "title"), _dates(r)
+        start, end = _loose(r.get("start")), _loose(r.get("end"))
+        title, dates = _text(r["title"], "title"), " – ".join(p for p in (start, end) if p)
         out["roles"].append({"employer": _text(r["employer"], f"roles[{i}].employer"),
                              "sub": "  |  ".join(p for p in (title, dates) if p),
                              "bullets": _text_list(r["bullets"], f"roles[{i}].bullets"),
-                             "end": _text(r["end"], f"roles[{i}].end")})
-    out["roles"].sort(key=lambda r: _recency(r["end"]))  # stable: ties keep incoming order
+                             "start": start, "end": end})
+    out["roles"].sort(key=lambda r: _recency(r["start"], r["end"]))  # stable: ties keep incoming order
     out["projects"] = []
     for i, p in enumerate(cv["projects"]):
         stack = p.get("stack") or []
@@ -126,10 +138,15 @@ def _all_strings(data) -> list[str]:
     return []
 
 
+@lru_cache(maxsize=None)
+def _cmap(path: Path) -> frozenset:
+    with TTFont(path) as font:
+        return frozenset(font.getBestCmap())
+
+
 def _check_glyphs(data: dict) -> None:
     """Fail rather than let the PDF library substitute or drop a character the font lacks."""
-    regular = TTFont(REGULAR).getBestCmap()
-    bold = TTFont(BOLD).getBestCmap()
+    regular, bold = _cmap(REGULAR), _cmap(BOLD)
     bad = sorted({c for s in _all_strings(data) for c in s
                   if c != "\n" and (ord(c) not in regular or ord(c) not in bold)})
     if bad:
@@ -226,8 +243,19 @@ def _draw(d: dict, out_path: Path) -> None:
         for line in d["education"]:
             pdf.put(line, w=full)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    pdf.output(str(out_path))
+    data = bytes(pdf.output())
+    tmp = out_path.with_name(out_path.name + ".tmp")
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+        os.replace(tmp, out_path)
+    except OSError as e:
+        raise RenderError(f"cannot write {out_path}: {e}") from e
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass  # nothing to clean up; the original error is what matters
 
 
 def render(tailored: dict, out_path: Path) -> Path:

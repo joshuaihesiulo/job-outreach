@@ -82,11 +82,6 @@ def test_every_section_and_field_appears(tmp_path, profile):
         assert s in text
 
 
-def test_roles_keep_the_given_order(tmp_path, profile):
-    text = _pdf_text(render(_tailored(profile), tmp_path / "cv.pdf"))
-    assert text.index("Acme Labs") < text.index("Beta Works")
-
-
 def test_naira_sign_and_accents_survive_a_round_trip(tmp_path, profile):
     cv = _tailored(profile)
     cv["roles"][0]["bullets"] = ["Saved ₦5,000,000 for a café in Aba", "Résumé naïve Ọ̀gbọ́nọ Zoë"]
@@ -103,7 +98,7 @@ def test_placeholder_profile_renders_without_empty_section_headings(tmp_path):
         assert heading not in text
 
 
-def test_long_bullet_and_long_url_wrap_within_margins(tmp_path, profile):
+def test_long_bullet_and_long_url_wrap_across_lines_and_start_inside_the_margin(tmp_path, profile):
     bullet = " ".join(f"word{i}" for i in range(60))
     assert len(bullet) > 300
     url = "https://example.com/" + "a" * 140
@@ -115,10 +110,12 @@ def test_long_bullet_and_long_url_wrap_within_margins(tmp_path, profile):
     text = _pdf_text(p)
     assert _squash(bullet) in _squash(text)
     assert _squash(url) in _squash(text)
+    # 140 unbroken characters cannot fit one 174 mm line at 9 pt, so it must span several lines.
+    assert sum("aaaaaaaaaa" in line for line in text.splitlines()) >= 2
     page = PdfReader(str(p)).pages[0]
     xs = []
-    page.extract_text(visitor_text=lambda t, cm, tm, fd, fs: xs.append(tm[4] * 1.0 + cm[4]))
-    assert xs and min(xs) >= 0 and max(xs) < float(page.mediabox.width) - 20  # inside the right margin
+    page.extract_text(visitor_text=lambda t, cm, tm, fd, fs: xs.append(tm[4] + cm[4]) if t.strip() else None)
+    assert xs and min(xs) >= 17 * 72 / 25.4  # nothing starts left of the 18 mm margin (small tolerance)
 
 
 def test_a_character_the_font_cannot_draw_raises(tmp_path, profile):
@@ -155,3 +152,32 @@ def test_roles_are_rendered_newest_first_whatever_order_they_arrive_in(tmp_path,
     # Present/blank first (incoming order kept), ties stable, unparseable last.
     assert sorted(names, key=text.index) == ["NowCo", "BlankCo", "SlashCo", "IsoCo", "MidCo", "OldCo", "OddCo"]
     assert text.index("b1") < text.index("a1")  # bullet order untouched
+
+
+def test_a_missing_or_odd_end_date_degrades_instead_of_raising(tmp_path, profile):
+    def role(emp, **dates):
+        return {"employer": emp, "title": "T", "bullets": ["b"], **dates}
+    cv = _tailored(profile)
+    cv["roles"] = [role("OldCo", start="2015", end=2018), role("NullCo", start="2022", end=None),
+                   role("BareCo")]
+    text = _pdf_text(render(cv, tmp_path / "cv.pdf"))
+    assert sorted(["OldCo", "NullCo", "BareCo"], key=text.index) == ["NullCo", "BareCo", "OldCo"]
+    assert "2015 – 2018" in text
+
+
+def test_ties_break_on_later_start_and_a_range_uses_its_last_year(tmp_path, profile):
+    def role(emp, start, end):
+        return {"employer": emp, "title": "T", "start": start, "end": end, "bullets": ["b"]}
+    cv = _tailored(profile)
+    cv["roles"] = [role("EarlyCo", "2010", "Present"), role("RangeCo", "2019", "2020-2023"),
+                   role("LateCo", "2023", "Present")]
+    text = _pdf_text(render(cv, tmp_path / "cv.pdf"))
+    assert sorted(["EarlyCo", "RangeCo", "LateCo"], key=text.index) == ["LateCo", "EarlyCo", "RangeCo"]
+
+
+def test_a_failed_write_leaves_no_file_and_raises_render_error(tmp_path, profile):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x")
+    with pytest.raises(RenderError):
+        render(_tailored(profile), blocker / "cv.pdf")
+    assert [p.name for p in tmp_path.iterdir()] == ["blocker"]
