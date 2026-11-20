@@ -7,7 +7,8 @@ import pytest
 
 from tools import db, llm
 from tools.models import MasterProfile
-from tools.tailor_cv import ClaimValidationError, TailorError, tailor, validate_claims
+from tools.tailor_cv import (SCHEMA, ClaimValidationError, TailorError, tailor,
+                             validate_claims)
 
 
 @pytest.fixture(autouse=True)
@@ -330,6 +331,10 @@ def test_headline_non_text_is_rejected(profile):
     lambda p: _with(p, headline=""),
     lambda p: _with(p, headline="   "),
     lambda p: _with(p, summary=""),
+    lambda p: _with(p, projects=[]),
+    lambda p: _with(p, education=[]),
+    lambda p: _with(p, links=[]),
+    lambda p: _with(p, projects=[], education=[], links=[]),
     lambda p: _with(p, roles=[dict(r, bullets=[]) for r in _cv(p)["roles"]]),
     lambda p: _with(p, roles=[{k: v for k, v in r.items() if k != "bullets"} for r in _cv(p)["roles"]]),
 ])
@@ -369,3 +374,13 @@ def test_duplicate_skills_and_bullets_are_rejected(profile):
 def test_placeholder_profile_empty_lists_are_not_demanded():
     p = MasterProfile.load(Path(__file__).resolve().parent.parent / "profiles" / "joshua.json")
     assert p.skills == [] and validate_claims(_cv(p), p) == []
+
+
+def test_schema_required_matches_what_the_validator_enforces(profile):
+    required = set(SCHEMA["required"])
+    assert "needs_confirmation" not in required
+    for field in _cv(profile):
+        cv = _cv(profile)
+        del cv[field]
+        flagged = any(f"required field {field!r} is missing" in c for c in validate_claims(cv, profile))
+        assert flagged == (field in required), field

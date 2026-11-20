@@ -33,7 +33,7 @@ with whitespace collapsed; "Acme Labs" == " ACME  labs", but "Acme Laboratories"
   - completeness: every profile field except needs_confirmation must be PRESENT (a missing key
     is a claim, never a silent fallback to the profile). When the profile has roles, the CV keeps
     at least half of them (rounded up, min 1), and each kept role keeps bullets if its source has
-    any; non-empty skills, headline and summary stay non-empty; skills and bullets have no
+    any; non-empty skills, headline, summary, projects, education and links stay non-empty; skills and bullets have no
     duplicates. Dropping the least relevant roles is allowed, gutting the CV is not.
 Numbers: tokens like 35, 2021, 3.11, 1,000 (commas dropped; other forms, e.g. 35.0, are distinct
 tokens). Non-ASCII digits are converted first, so they cannot evade the check. Large quantity
@@ -62,6 +62,7 @@ log = logging.getLogger("tailor_cv")
 
 TASK = "tailor_cv"
 BODY_CHARS = 4000  # posting text sent to the model
+REQUIRED_FIELDS = tuple(f.name for f in fields(MasterProfile) if f.name != "needs_confirmation")
 SCALAR_FIELDS = ("name", "email", "phone")
 ROLE_FIELDS = ("employer", "title", "start", "end")
 FREE_TEXT_KEYS = ("bullets", "description", "summary", "details")  # wording free, numbers checked
@@ -80,7 +81,7 @@ SCHEMA = {
                    "summary": {"type": "string"}, "roles": {"type": "array"},
                    "projects": {"type": "array"}, "skills": {"type": "array"},
                    "education": {"type": "array"}, "links": {"type": "array"}},
-    "required": ["roles", "skills"],
+    "required": list(REQUIRED_FIELDS),  # exactly what validate_claims enforces
 }
 
 
@@ -273,9 +274,12 @@ def validate_claims(tailored: dict, profile: MasterProfile) -> list[str]:
     for k in tailored:
         if k not in allowed:
             claims.append(f"unknown field {k!r} is not part of the master profile")
-    for f in sorted(allowed - {"needs_confirmation"}):
+    for f in REQUIRED_FIELDS:
         if f not in tailored:
             claims.append(f"required field {f!r} is missing from the tailored CV")
+    for f in ("projects", "education", "links"):
+        if tailored.get(f) == [] and getattr(profile, f):
+            claims.append(f"{f} is empty but the master profile has {f}")
     for f in ("headline", "summary"):
         if isinstance(tailored.get(f), str) and not tailored[f].strip() and getattr(profile, f).strip():
             claims.append(f"{f} is empty but the master profile has one")
