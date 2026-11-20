@@ -140,3 +140,18 @@ def test_numbers_not_tied_to_a_currency_are_not_pay(text):
 
 def test_meets_floor_uses_the_top_even_for_unsorted_tuples():
     assert meets_floor((260_000, 150_000), 200_000) == "pass"
+
+
+@pytest.mark.parametrize("text", [
+    "Tel N2348012345678",
+    "Salary ₦100,000 Account N123456789 monthly",
+    "₦100,000 - ₦900,000,000 monthly",
+])
+def test_implausible_monthly_figure_is_none(text):
+    assert parse(text, usd_ngn_rate=1600) is None
+
+
+def test_high_legitimate_usd_salary_still_parses_and_passes():
+    parsed = parse("$15,000 per month", usd_ngn_rate=1600)
+    assert parsed == (24_000_000, 24_000_000)
+    assert meets_floor(parsed, 200_000) == "pass"

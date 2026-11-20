@@ -34,6 +34,9 @@ if str(ROOT) not in sys.path:  # allow `python tools/salary.py`
     sys.path.insert(0, str(ROOT))
 
 ANNUAL_THRESHOLD_NGN = 2_000_000
+# Sanity ceiling on the final monthly NGN figure (~$31k/month): above it the number is a phone or
+# account number that touched a currency-like marker, so the parse is untrustworthy -> None.
+MAX_MONTHLY_NGN = 50_000_000
 
 # Monthly multiplier per canonical period (applied to the stated amount).
 _PERIOD_TO_MONTHLY = {
@@ -148,7 +151,8 @@ def parse(text: str | None, usd_ngn_rate: float) -> tuple[int, int] | None:
     if not results:
         return None
     explicit = [r for r in results if r[0]] or results
-    return min(explicit, key=lambda r: r[1][::-1])[1]
+    best = min(explicit, key=lambda r: r[1][::-1])[1]
+    return None if max(best) > MAX_MONTHLY_NGN else best
 
 
 def meets_floor(parsed: tuple[int, int] | None, floor_ngn_monthly: int) -> str:
