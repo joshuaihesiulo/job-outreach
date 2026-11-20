@@ -17,6 +17,10 @@ def _env(monkeypatch):
         monkeypatch.setenv(name, SECRET)
     monkeypatch.setattr(llm, "_sleep", lambda s: None)
 
+    def no_live_calls(*args, **kwargs):
+        raise RuntimeError("test tried to make a live provider call; inject a transport")
+    monkeypatch.setattr(llm, "_default_transport", no_live_calls)
+
 
 def _fresh_db(tmp_path):
     conn = db.connect(tmp_path / "t.db")
@@ -308,8 +312,8 @@ class _smart(Recorder):
     def __call__(self, url, headers, payload, timeout):
         self.calls.append({"url": url})
         if "generativelanguage" in url:
-            return 200, _gemini_body("ok")
-        return 200, {"choices": [{"message": {"content": "ok"}}],
+            return 200, _gemini_body('{"status": "ok"}')
+        return 200, {"choices": [{"message": {"content": '{"status": "ok"}'}}],
                      "usage": {"prompt_tokens": 11, "completion_tokens": 5}}
 
 
@@ -355,3 +359,109 @@ def test_cli_without_verify_makes_no_call(capsys):
     t = _smart()
     assert llm.main([], transport=t) == 0 and t.calls == []
     assert "groq/openai/gpt-oss-20b (free)" in capsys.readouterr().out
+
+
+# --- review fixes -------------------------------------------------------------------------
+
+def test_default_transport_is_blocked_in_tests():
+    with pytest.raises(RuntimeError, match="live provider call"):
+        complete(None, "tailor_cv", "hi")  # no transport injected
+
+
+def _groq_body(content, usage=None):
+    body = {"choices": [{"message": {"content": content}}]}
+    if usage:
+        body["usage"] = usage
+    return body
+
+
+@pytest.mark.parametrize("content", [None, "", "   "])
+def test_null_or_empty_content_is_non_retryable_failure_not_a_raise(tmp_path, monkeypatch, content):
+    _route_to(monkeypatch, "groq", "openai/gpt-oss-20b")
+    conn = _fresh_db(tmp_path)
+    t = Recorder((200, _groq_body(content, {"prompt_tokens": 9, "completion_tokens": 0})))
+    for kwargs in ({}, {"json_schema": {"type": "object"}}):
+        out = complete(conn, "score_job", "hi", transport=t, **kwargs)
+        assert out["ok"] is False and out["retryable"] is False and "no text" in out["error"]
+    assert len(t.calls) == 2  # one attempt per call, never retried
+    row = conn.execute("SELECT ok, prompt_tokens FROM model_calls").fetchone()
+    assert row["ok"] == 0 and row["prompt_tokens"] == 9  # usage still recorded
+
+
+@pytest.mark.parametrize("content", [None, ""])
+def test_verify_fails_on_null_or_empty_reply(monkeypatch, content):
+    _route_to(monkeypatch, "groq", "openai/gpt-oss-20b")
+    results = llm.verify_routing(["score_job"], transport=Recorder((200, _groq_body(content))))
+    assert results[0]["ok"] is False and "no text" in results[0]["detail"]
+
+
+def test_verify_fails_when_reply_is_not_json(monkeypatch):
+    _route_to(monkeypatch, "groq", "openai/gpt-oss-20b")
+    results = llm.verify_routing(["score_job"], transport=Recorder((200, _groq_body("sure!"))))
+    assert results[0]["ok"] is False and "not a JSON object" in results[0]["detail"]
+
+
+def test_verify_uses_json_mode_like_production_so_a_rejecting_model_fails(monkeypatch):
+    _route_to(monkeypatch, "groq", "openai/gpt-oss-20b")
+    t = Recorder((400, {"error": {"message": "response_format not supported by this model"}}))
+    results = llm.verify_routing(["score_job"], transport=t)
+    assert t.calls[0]["payload"]["response_format"] == {"type": "json_object"}
+    assert results[0]["ok"] is False and "HTTP 400" in results[0]["detail"]
+
+
+def test_route_reports_shared_quota():
+    r = route("score_job")
+    assert r["shared_with"] == ["extract_contact"]
+    assert r["shared_daily_request_budget"] == 80
+    g = route("tailor_cv")
+    assert g["shared_with"] == ["draft_email"] and g["shared_daily_request_budget"] == 10
+
+
+def test_gemini_budgets_leave_headroom_under_the_reported_floor():
+    assert route("tailor_cv")["shared_daily_request_budget"] <= 10  # reported cap ~20/day
+    assert route("tailor_cv")["rpm"] + route("draft_email")["rpm"] <= 4  # reported ~5 RPM
+
+
+@pytest.mark.parametrize("echo", [
+    "Incorrect API key provided: sk-proj-abcd1234efgh.",
+    "Incorrect API key provided: sk-...abcd",
+    "API key AIzaSyA-masked_1234 not valid",
+    "Invalid key gsk_abcdEFGH1234",
+])
+def test_masked_key_echoes_are_scrubbed(echo):
+    out = llm._scrub(echo)
+    assert "sk-" not in out and "AIza" not in out and "gsk_" not in out and "[redacted]" in out
+
+
+def test_scrub_leaves_ordinary_words_alone():
+    assert llm._scrub("task-based risk-free") == "task-based risk-free"
+
+
+def test_retry_after_header_is_honoured_and_capped(tmp_path, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(llm, "_sleep", sleeps.append)
+    t = Recorder((429, {}, {"Retry-After": "7"}), (429, {}, {"retry-after": "9999"}),
+                 (200, _gemini_body("fine")))
+    out = complete(_fresh_db(tmp_path), "tailor_cv", "hi", transport=t)
+    assert out["ok"] and sleeps == [7.0, llm.MAX_RETRY_AFTER_SECONDS]
+
+
+def test_unusable_retry_after_falls_back_to_backoff(tmp_path, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(llm, "_sleep", sleeps.append)
+    t = Recorder((503, {}, {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}), (200, _gemini_body("x")))
+    complete(_fresh_db(tmp_path), "tailor_cv", "hi", transport=t)
+    assert sleeps == [llm.BACKOFF_SECONDS[0]]
+
+
+@pytest.mark.parametrize("exc", [requests.exceptions.ChunkedEncodingError("cut off"),
+                                 requests.exceptions.ContentDecodingError("bad gzip")])
+def test_transient_request_exceptions_are_retryable(tmp_path, exc):
+    out = complete(_fresh_db(tmp_path), "tailor_cv", "hi", transport=Recorder(exc))
+    assert out["ok"] is False and out["retryable"] is True
+
+
+def test_other_request_exceptions_are_not_retryable(tmp_path):
+    t = Recorder(requests.exceptions.InvalidURL("bad"))
+    out = complete(_fresh_db(tmp_path), "tailor_cv", "hi", transport=t)
+    assert out["ok"] is False and out["retryable"] is False

@@ -56,7 +56,8 @@ MAX_RETRIES = 2
 BACKOFF_SECONDS = (2, 6)  # wait before retry 1 and retry 2
 ERROR_MAX_CHARS = 300
 MAX_OUTPUT_TOKENS = 4096
-VERIFY_PROMPT = "Reply with the single word: ok"
+MAX_RETRY_AFTER_SECONDS = 30  # never let a Retry-After header stall an unattended run longer
+VERIFY_PROMPT = 'Reply with only this JSON object: {"status": "ok"}'
 # Injectable so tests need not really wait.
 _sleep = time.sleep
 
@@ -69,9 +70,13 @@ KEY_ENV = {
 # Providers with a free tier. OpenRouter is free only for ":free" models (see is_free).
 FREE_PROVIDERS = {"gemini", "groq", "openrouter"}
 
-# A transport takes (url, headers, payload, timeout) and returns (http_status, parsed_json_body).
+# A transport takes (url, headers, payload, timeout) and returns (http_status, parsed_json_body)
+# or (http_status, parsed_json_body, response_headers); headers enable Retry-After handling.
 # It may raise requests.Timeout / requests.ConnectionError.
-Transport = Callable[[str, dict, dict, float], tuple[int, dict]]
+Transport = Callable[[str, dict, dict, float], tuple]
+# Network failures worth retrying; any other RequestException (bad URL etc.) is not.
+_TRANSIENT = (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError,
+              requests.exceptions.ContentDecodingError, TimeoutError)
 
 
 def route(task: str) -> dict:
@@ -81,11 +86,22 @@ def route(task: str) -> dict:
     if task.startswith("_"):  # "_comment" and similar keys are not tasks
         raise KeyError(task)
     entry = table[task]
+    sharing = [t for t, e in table.items() if not t.startswith("_")
+               and (e["provider"], e["model"]) == (entry["provider"], entry["model"])]
+    budgets = [table[t].get("daily_request_budget") for t in sharing]
     return {"provider": entry["provider"], "model": entry["model"],
-            "daily_request_budget": entry.get("daily_request_budget"), "rpm": entry.get("rpm")}
+            "daily_request_budget": entry.get("daily_request_budget"), "rpm": entry.get("rpm"),
+            # Tasks on the same provider+model draw on ONE quota: who else is on it, and the
+            # combined budget they are allowed to spend (None if any task has no budget set).
+            "shared_with": [t for t in sharing if t != task],
+            "shared_daily_request_budget": None if None in budgets else sum(budgets)}
 
 
 def is_free(provider: str, model: str) -> bool:
+    """True if the provider/model is expected to be free tier. This is provider-level, not a
+    model-id allowlist (which would rot): it cannot see that a Google project with billing
+    enabled would bill calls that are logged here as 0.0. The real guards are `--verify`
+    and reviewing the model_calls log."""
     if provider == "openrouter":
         return model.endswith(":free")
     return provider in FREE_PROVIDERS
@@ -99,16 +115,20 @@ def _scrub(text: str) -> str:
             text = text.replace(secret, "[redacted]")
     text = re.sub(r"(?i)(bearer\s+)[^\s\"',;]+", r"\1[redacted]", text)
     text = re.sub(r"(?i)((?:api[-_]?)?key=)[^\s&\"',;]+", r"\1[redacted]", text)
+    # Masked or partial echoes of a key ("Incorrect API key provided: sk-...abcd") are not exact
+    # matches of the env value, so redact the known token shapes too.
+    text = re.sub(r"\b(?:sk-|AIza|gsk_)[^\s\"',;]*", "[redacted]", text)
     return text[:ERROR_MAX_CHARS]
 
 
-def _default_transport(url: str, headers: dict, payload: dict, timeout: float) -> tuple[int, dict]:
+def _default_transport(url: str, headers: dict, payload: dict, timeout: float) -> tuple:
     resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
     try:
         body = resp.json()
     except ValueError:
         body = {"error": resp.text[:200]}
-    return resp.status_code, body if isinstance(body, dict) else {"error": str(body)[:200]}
+    body = body if isinstance(body, dict) else {"error": str(body)[:200]}
+    return resp.status_code, body, dict(resp.headers)
 
 
 def _build_request(provider: str, model: str, prompt: str, key: str, as_json: bool) -> tuple[str, dict, dict]:
@@ -178,22 +198,39 @@ def _attempt(provider: str, model: str, prompt: str, as_json: bool, transport: T
     key = (os.environ.get(KEY_ENV.get(provider, ""), "") or "").strip()
     if not key:
         return None, None, None, (f"{KEY_ENV.get(provider, provider)} is not set in .env; "
-                                  f"cannot call {provider}", False)
+                                  f"cannot call {provider}", False, None)
     try:
         url, headers, payload = _build_request(provider, model, prompt, key, as_json)
-        status, body = transport(url, headers, payload, TIMEOUT_SECONDS)
-    except (requests.Timeout, requests.ConnectionError, TimeoutError) as exc:
-        return None, None, None, (f"{type(exc).__name__}: {exc}", True)
+        status, body, *extra = transport(url, headers, payload, TIMEOUT_SECONDS)
+    except _TRANSIENT as exc:
+        return None, None, None, (f"{type(exc).__name__}: {exc}", True, None)
     except (requests.RequestException, ValueError) as exc:
-        return None, None, None, (f"{type(exc).__name__}: {exc}", False)
+        return None, None, None, (f"{type(exc).__name__}: {exc}", False, None)
     if status != 200:
         retryable = status == 429 or status >= 500
-        return None, None, None, (f"HTTP {status}: {json.dumps(body, default=str)}", retryable)
+        retry_after = _retry_after(extra[0]) if retryable and extra else None
+        return None, None, None, (f"HTTP {status}: {json.dumps(body, default=str)}", retryable,
+                                  retry_after)
     try:
         text, p_tok, c_tok = _parse_response(provider, body)
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-        return None, None, None, ("unexpected response shape from provider (no text returned)", False)
+        return None, None, None, ("unexpected response shape from provider (no text returned)",
+                                  False, None)
+    if not isinstance(text, str) or not text.strip():
+        # e.g. a reasoning model answering with content: null. Not a success, and retrying the
+        # same prompt will not help.
+        return None, p_tok, c_tok, ("provider returned no text (null or empty content)", False, None)
     return text, p_tok, c_tok, None
+
+
+def _retry_after(headers) -> float | None:
+    """Seconds from a Retry-After header (numeric form only), capped; None if absent/unusable."""
+    try:
+        value = next((v for k, v in dict(headers).items() if str(k).lower() == "retry-after"), None)
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    return min(max(seconds, 0.0), MAX_RETRY_AFTER_SECONDS)
 
 
 def complete(conn, task: str, prompt: str, *, json_schema: dict | None = None,
@@ -216,7 +253,7 @@ def complete(conn, task: str, prompt: str, *, json_schema: dict | None = None,
         if err is None:
             data = _parse_json(text)
             if json_schema is not None and data is None:
-                err = ("response was not a valid JSON object", True)
+                err = ("response was not a valid JSON object", True, None)
         if err is None:
             _log_call(conn, task, provider, model, p_tok, c_tok, True, None)
             return {"ok": True, "text": text, "data": data}
@@ -227,7 +264,7 @@ def complete(conn, task: str, prompt: str, *, json_schema: dict | None = None,
             break
         log.warning("%s via %s failed (%s); retry %d of %d", task, provider, message,
                     attempt + 1, MAX_RETRIES)
-        _sleep(BACKOFF_SECONDS[attempt])
+        _sleep(err[2] if err[2] is not None else BACKOFF_SECONDS[attempt])
     return result
 
 
@@ -238,15 +275,19 @@ def _task_names() -> list[str]:
 def verify_routing(tasks: list[str] | None = None, transport: Transport | None = None) -> list[dict]:
     """Send one trivial prompt down each route (no retries, nothing written to the database).
 
+    The call uses JSON mode, as production calls do (so a model that rejects response_format
+    fails here), and a route passes only if the reply is non-empty and parses as a JSON object.
     Returns one dict per task: task, provider, model, ok, detail (the error incl. HTTP status,
     or the reply), prompt_tokens, completion_tokens. Makes live calls unless `transport` is given.
     """
     results = []
     for task in tasks or _task_names():
         r = route(task)
-        text, p_tok, c_tok, err = _attempt(r["provider"], r["model"], VERIFY_PROMPT, False,
+        text, p_tok, c_tok, err = _attempt(r["provider"], r["model"], VERIFY_PROMPT, True,
                                            transport or _default_transport)
-        detail = err[0] if err else (" ".join(text.split())[:60] or "(empty reply)")
+        if err is None and _parse_json(text) is None:
+            err = ("reply was not a JSON object: " + " ".join(text.split())[:60], False, None)
+        detail = err[0] if err else " ".join(text.split())[:60]
         results.append({"task": task, "provider": r["provider"], "model": r["model"],
                         "ok": err is None, "detail": _scrub(detail),
                         "prompt_tokens": p_tok, "completion_tokens": c_tok})
