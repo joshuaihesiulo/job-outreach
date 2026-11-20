@@ -31,6 +31,7 @@ test-suite enforces it via is_free().
 """
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -57,6 +58,7 @@ BACKOFF_SECONDS = (2, 6)  # wait before retry 1 and retry 2
 ERROR_MAX_CHARS = 300
 MAX_OUTPUT_TOKENS = 4096
 MAX_RETRY_AFTER_SECONDS = 30  # never let a Retry-After header stall an unattended run longer
+VERIFY_DETAIL_CHARS = 80
 VERIFY_PROMPT = 'Reply with only this JSON object: {"status": "ok"}'
 # Injectable so tests need not really wait.
 _sleep = time.sleep
@@ -230,6 +232,8 @@ def _retry_after(headers) -> float | None:
         seconds = float(value)
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(seconds):  # 'nan' would crash _sleep; 'inf' is not a usable wait
+        return None
     return min(max(seconds, 0.0), MAX_RETRY_AFTER_SECONDS)
 
 
@@ -286,10 +290,10 @@ def verify_routing(tasks: list[str] | None = None, transport: Transport | None =
         text, p_tok, c_tok, err = _attempt(r["provider"], r["model"], VERIFY_PROMPT, True,
                                            transport or _default_transport)
         if err is None and _parse_json(text) is None:
-            err = ("reply was not a JSON object: " + " ".join(text.split())[:60], False, None)
-        detail = err[0] if err else " ".join(text.split())[:60]
+            err = ("reply was not a JSON object: " + " ".join(text.split()), False, None)
+        detail = err[0] if err else " ".join(text.split())
         results.append({"task": task, "provider": r["provider"], "model": r["model"],
-                        "ok": err is None, "detail": _scrub(detail),
+                        "ok": err is None, "detail": _scrub(detail)[:VERIFY_DETAIL_CHARS],  # scrub first, then shorten
                         "prompt_tokens": p_tok, "completion_tokens": c_tok})
     return results
 

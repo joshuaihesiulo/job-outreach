@@ -465,3 +465,22 @@ def test_other_request_exceptions_are_not_retryable(tmp_path):
     t = Recorder(requests.exceptions.InvalidURL("bad"))
     out = complete(_fresh_db(tmp_path), "tailor_cv", "hi", transport=t)
     assert out["ok"] is False and out["retryable"] is False
+
+
+@pytest.mark.parametrize("value", ["nan", "NaN", "inf", "-inf", "Infinity"])
+def test_non_finite_retry_after_is_ignored_and_never_raises(tmp_path, monkeypatch, value):
+    sleeps = []
+    monkeypatch.setattr(llm, "_sleep", sleeps.append)
+    t = Recorder((429, {}, {"Retry-After": value}), (200, _gemini_body("fine")))
+    out = complete(_fresh_db(tmp_path), "tailor_cv", "hi", transport=t)
+    assert out["ok"] and sleeps == [llm.BACKOFF_SECONDS[0]]
+
+
+def test_verify_scrubs_a_key_before_shortening_the_reply(monkeypatch):
+    _route_to(monkeypatch, "groq", "openai/gpt-oss-20b")
+    # the key straddles the display cut-off; it must not survive as a partial prefix
+    reply = "x" * (llm.VERIFY_DETAIL_CHARS - 5) + " " + SECRET
+    results = llm.verify_routing(["score_job"], transport=Recorder((200, _groq_body(reply))))
+    assert results[0]["ok"] is False  # not JSON
+    assert SECRET[:4] not in results[0]["detail"][llm.VERIFY_DETAIL_CHARS - 5:]
+    assert "sk-" not in results[0]["detail"]
