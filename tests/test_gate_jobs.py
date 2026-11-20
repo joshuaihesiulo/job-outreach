@@ -455,3 +455,27 @@ def test_init_schema_adds_gate_reason_to_an_older_database(tmp_path):
     c = db.connect(path)
     db.init_schema(c)
     assert "gate_reason" in [r[1] for r in c.execute("PRAGMA table_info(jobs)")]
+
+
+@pytest.mark.parametrize("loc,expected", [
+    ("Warri", "email_eligible"), ("Onitsha", "email_eligible"), ("Abeokuta", "email_eligible"),
+    ("Okpuala-Ngwa", "email_eligible"), (None, "email_eligible"),
+    ("London", "digest_only"), ("Lagos or London", "digest_only"), ("New York, USA", "digest_only"),
+])
+def test_nigerian_board_location_conflicts_only_for_known_foreign_places(loc, expected):
+    assert reachability(_job(source="jobberman", body="Great role.", location=loc), None) == expected
+
+
+@pytest.mark.parametrize("loc,expected", [
+    ("Warri", "digest_only"), (None, "digest_only"), ("Lisbon", "digest_only"),
+    ("Remote - Africa", "email_eligible"), ("Remote - EMEA", "email_eligible"),
+])
+def test_ats_location_stays_strict_for_digest_default_sources(loc, expected):
+    j = _job(source="greenhouse", body="Great role.", location=loc)
+    assert reachability(j, {"hires_from_nigeria": True}) == expected
+
+
+def test_gate_demotes_a_nigerian_board_job_located_abroad(client, conn):
+    j = _row(conn, location="London, UK", body=GOOD_PAY)
+    status, reason = _g(conn, j, client)
+    assert status == "digest_only" and "London".lower() in reason.lower()

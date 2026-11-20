@@ -34,7 +34,8 @@ CONFLICTING_RESTRICTIONS phrase. A registry employer with hires_from_nigeria == 
 email_eligible only if the job's own location and body do not conflict with the client: a
 location is acceptable only when every word is placeless ("remote", "worldwide") or a
 Nigerian/African place; any foreign word (Lisbon, London, "Lagos or London") and an UNSTATED
-location are conflicts.
+location are conflicts. For email-eligible sources (Nigerian boards) the polarity is inverted:
+only a location naming a FOREIGN_MARKERS place conflicts; unlisted towns and blanks are fine.
 
 Cooldown keys come from extract_contact.cooldown_key and are opaque strings (a registrable
 domain, a free-mail address or a company name): compared as-is, never parsed.
@@ -109,6 +110,24 @@ NIGERIAN_PLACES = {"nigeria", "ng", "lagos", "abuja", "fct", "federal", "capital
                    "port", "harcourt", "kano", "kaduna", "enugu", "abia", "aba", "anambra", "owerri", "imo",
                    "rivers", "delta", "ogun", "oyo", "uyo", "benin", "ilorin", "akure", "state", "city",
                    "island", "lekki", "ikeja", "africa", "emea", "mea", "west", "sub", "saharan"}
+# Countries and major cities outside Africa. On a Nigerian board (email-eligible by default) a
+# location conflicts only if it names one of these: an unlisted town there is overwhelmingly
+# Nigerian, so the list's gaps err toward keeping the job in the email path.
+FOREIGN_MARKERS = (
+    "us", "usa", "united states", "america", "new york", "san francisco", "california", "texas", "seattle",
+    "boston", "chicago", "austin", "los angeles", "washington", "toronto", "vancouver", "canada",
+    "uk", "united kingdom", "england", "scotland", "wales", "ireland", "london", "manchester", "dublin",
+    "germany", "berlin", "munich", "france", "paris", "spain", "madrid", "barcelona", "portugal",
+    "lisbon", "porto", "poland", "warsaw", "krakow", "netherlands", "amsterdam", "belgium", "brussels",
+    "italy", "rome", "milan", "sweden", "stockholm", "norway", "denmark", "copenhagen", "finland",
+    "helsinki", "switzerland", "zurich", "austria", "vienna", "czech", "prague", "romania", "bucharest",
+    "ukraine", "kyiv", "greece", "athens", "turkey", "istanbul", "europe", "european", "eu",
+    "india", "bangalore", "bengaluru", "mumbai", "delhi", "hyderabad", "pakistan", "china", "shanghai",
+    "beijing", "japan", "tokyo", "singapore", "malaysia", "indonesia", "philippines", "vietnam",
+    "thailand", "australia", "sydney", "melbourne", "new zealand", "uae", "dubai", "abu dhabi",
+    "saudi", "riyadh", "qatar", "israel", "brazil", "mexico", "argentina", "colombia", "latam",
+    "apac", "north america", "south america", "asia", "hong kong",
+)
 _PLACELESS = {"remote", "remotely", "anywhere", "worldwide", "global", "globally", "hybrid", "onsite",
               "on", "site", "flexible", "work", "from", "home", "wfh", "the", "world", "or", "and",
               "in", "fully", "distributed", "virtual", "wide", "any", "country"}
@@ -153,17 +172,27 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
-def _location_conflict(location: str | None, client: ClientConfig) -> str | None:
+def _names_foreign(location: str) -> list[str]:
+    padded = " " + " ".join(_words(location)) + " "
+    return [m for m in FOREIGN_MARKERS if f" {m} " in padded]
+
+
+def _location_conflict(location: str | None, client: ClientConfig, strict: bool = True) -> str | None:
     """Why the job's own location is unusable for the client, or None when it fits.
 
-    An unstated location is a conflict (a Jumia-style board also lists Lisbon roles). Every
-    word must be placeless ("remote"), one of the client's locations, or a Nigerian/African
-    place: a single foreign word ("Lagos or London") is a conflict."""
+    strict (digest-only sources: feeds and ATS boards, which also list Lisbon roles): an unstated
+    location conflicts, and so does any word that is not placeless, a client location or a
+    Nigerian/African place. Not strict (Nigerian boards): only a known foreign place conflicts,
+    so an unlisted Nigerian town or a missing location is fine."""
     if not location or not location.strip():
-        return "job location is not stated"
-    ok = _PLACELESS | NIGERIAN_PLACES | {w for loc in client.locations for w in _words(loc)}
-    foreign = [w for w in _words(location) if w not in ok]
-    return f"job location '{location.strip()}' names a place outside the client's locations ({', '.join(foreign)})" if foreign else None
+        return "job location is not stated" if strict else None
+    foreign = _names_foreign(location)
+    if not foreign and strict:
+        ok = _PLACELESS | NIGERIAN_PLACES | {w for loc in client.locations for w in _words(loc)}
+        foreign = [w for w in _words(location) if w not in ok]
+    if not foreign:
+        return None
+    return f"job location '{location.strip()}' names a place outside the client's locations ({', '.join(foreign)})"
 
 
 def _reachability(job, employer: dict | None, client: ClientConfig | None = None) -> tuple[str, str]:
@@ -171,6 +200,9 @@ def _reachability(job, employer: dict | None, client: ClientConfig | None = None
     text = _text(job)
     base = SOURCE_DEFAULTS.get(source)
     if base == EMAIL:
+        conflict = _location_conflict(_get(job, "location"), client or _DEFAULT_CLIENT, strict=False)
+        if conflict:
+            return DIGEST, f"source '{source}' publishes application addresses but {conflict}"
         return EMAIL, f"source '{source}' publishes application addresses"
 
     restriction = _restriction(text)
