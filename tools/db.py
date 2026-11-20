@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     external_id TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
     reachability TEXT,
+    gate_reason TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS job_scores (
@@ -110,6 +111,9 @@ def connect(path: Path) -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    # additive migration for databases created before jobs.gate_reason existed
+    if not any(r[1] == "gate_reason" for r in conn.execute("PRAGMA table_info(jobs)")):
+        conn.execute("ALTER TABLE jobs ADD COLUMN gate_reason TEXT")
     conn.commit()
 
 

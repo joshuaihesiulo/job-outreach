@@ -5,12 +5,14 @@ Usage:  python tools/gate_jobs.py [--db PATH] [--client PATH]
 .env variables: USD_NGN_RATE (default 1600), used to convert dollar salaries to naira.
 Files: data/jobs.db (reads jobs, contacts, company_cooldowns; writes jobs.status/reachability),
         clients/joshua.json (the client), config/employers.json (employer registry).
-State: only jobs with status 'pending' are gated; each is settled once (no row is gated twice).
+State: jobs with status 'pending' are gated and settled; a digest_only job capped only for lacking a
+        verified address is re-gated once one arrives (so it can be promoted). The decision's reason
+        is stored in jobs.gate_reason.
 Output: prints {"email_eligible": n, "digest_only": n, "gated_out": n}. Exit 0 always: a job that
         raises is logged and stays pending for the next run.
 
 Gate order (first match wins), each returning a human-readable reason:
-  1. blocklist             -> gated_out   (company or employer domain matches a client.blocklist entry)
+  1. blocklist             -> gated_out   (company, employer domain or verified contact domain matches)
   2. company cooldown      -> gated_out   (this client emailed the same cooldown key < 90 days ago;
                                            other clients' rows are never read)
   3. posting age           -> gated_out   (posted_at known and older than 45 days)
@@ -30,9 +32,9 @@ reachability(): starts from SOURCE_DEFAULTS (an unlisted source is digest_only).
 source is upgraded when the posting carries a WORLDWIDE_MARKERS phrase and no
 CONFLICTING_RESTRICTIONS phrase. A registry employer with hires_from_nigeria == True is
 email_eligible only if the job's own location and body do not conflict with the client: a
-location is acceptable when it names a client location (Nigeria, Lagos ...) or says nothing
-but "remote"/"worldwide"; any other named place (Lisbon, London ...) is a conflict. A missing
-location is not a conflict.
+location is acceptable only when every word is placeless ("remote", "worldwide") or a
+Nigerian/African place; any foreign word (Lisbon, London, "Lagos or London") and an UNSTATED
+location are conflicts.
 
 Cooldown keys come from extract_contact.cooldown_key and are opaque strings (a registrable
 domain, a free-mail address or a company name): compared as-is, never parsed.
@@ -61,6 +63,8 @@ COOLDOWN_DAYS = 90
 MAX_POSTING_AGE_DAYS = 45
 
 EMAIL, DIGEST, OUT = "email_eligible", "digest_only", "gated_out"
+NO_CONTACT_NOTE = "no verified application address"
+STICKY_NOTE = "already marked digest_only upstream (kept)"
 
 # Every real source. email_eligible = a human posts an application address; digest_only = a feed
 # or ATS board that is not Nigeria-aware. An unlisted source is digest_only: defaulting an
@@ -77,25 +81,34 @@ WORLDWIDE_MARKERS = (
     "remote - global", "open to candidates globally", "hire globally", "any country",
 )
 
-# Regex fragments (case-insensitive) for restrictions the client (Nigeria-based, no foreign work
-# authorisation) cannot meet. Foreign regions only; a client authorised for one of them would
-# need this list extended.
-_REGION = r"(?:the\s+)?(?:us|usa|u\.s\.a?\.?|united\s+states|uk|u\.k\.|united\s+kingdom|eu|europe|european\s+union|canada|north\s+america|emea|australia)"
+# Regex fragments for restrictions the client (Nigeria-based, no foreign work authorisation)
+# cannot meet. Foreign regions only; a client authorised for one of them would need this list
+# extended. Region abbreviations (US, UK, EU) are matched CASE-SENSITIVELY so the pronoun "us"
+# ("Join us based in Lagos") never counts; everything else is case-insensitive via (?i:...).
+# A bare "<region> only" / "<region>-based" is NOT a restriction ("We are a US-based startup
+# hiring worldwide"): the phrase must say the candidate has to be there or authorised there.
+_ABBR = r"(?:US|USA|U\.S\.A?|UK|U\.K\.|EU)"
+_REGION = (r"(?:(?i:the\s+)?(?:" + _ABBR + r"|(?i:united\s+states|united\s+kingdom|europe|european\s+union"
+           r"|canada|north\s+america|australia)))")
 CONFLICTING_RESTRICTIONS = (
-    r"(?:us|usa|u\.s\.|uk|u\.k\.|eu|canadian|canada)\s+work\s+(?:authori[sz]ation|permit|visa)",
-    r"work\s+(?:authori[sz]ation|permit|visa)\s+(?:in|for)\s+" + _REGION,
-    r"(?:authori[sz]ed|eligible|legally\s+entitled|right)\s+to\s+work\s+in\s+" + _REGION,
-    r"(?:us|usa|u\.s\.|uk|u\.k\.|eu|european|canada|north\s+america)[-\s]based",
-    r"(?:must|should|need\s+to)\s+(?:be\s+(?:located|based|resident)|reside|live|be\s+physically\s+located)\s+in\s+" + _REGION,
-    r"\b" + _REGION + r"\s+(?:citizens?|residents?|only)\b",
-    r"(?:citizens?|residents?)\s+of\s+" + _REGION,
-    r"green\s+card",
-    r"security\s+clearance",
+    _ABBR + r"(?i:\s+work\s+(?:authori[sz]ation|permit|visa))",
+    r"(?i:work\s+(?:authori[sz]ation|permit|visa)\s+(?:in|for)\s+)" + _REGION,
+    r"(?i:(?:authori[sz]ed|eligible|legally\s+entitled|right)\s+to\s+work\s+in\s+)" + _REGION,
+    r"(?i:(?:must|need\s+to|should)\s+be\s+(?:currently\s+)?)" + _REGION + r"(?i:[-\s]based)",
+    r"(?i:(?:must|should|need\s+to)\s+(?:be\s+(?:located|based|resident|physically\s+located)|reside|live)\s+in\s+)" + _REGION,
+    _REGION + r"(?i:\s+(?:citizens?|residents?)\b)",
+    r"(?i:(?:citizens?|residents?)\s+of\s+)" + _REGION,
+    r"(?i:green\s+card)",
+    r"(?i:security\s+clearance)",
 )
-_RESTRICTION_RE = tuple(re.compile(r"(?<!\w)(?:" + p + r")(?!\w)", re.I) for p in CONFLICTING_RESTRICTIONS)
+_RESTRICTION_RE = tuple(re.compile(r"(?<!\w)(?:" + p + r")(?!\w)") for p in CONFLICTING_RESTRICTIONS)
 
 # Words that say "remote" and nothing about a place; what is left of a location after removing
 # them (and client locations) is a named foreign place.
+NIGERIAN_PLACES = {"nigeria", "ng", "lagos", "abuja", "fct", "federal", "capital", "territory", "ibadan",
+                   "port", "harcourt", "kano", "kaduna", "enugu", "abia", "aba", "anambra", "owerri", "imo",
+                   "rivers", "delta", "ogun", "oyo", "uyo", "benin", "ilorin", "akure", "state", "city",
+                   "island", "lekki", "ikeja", "africa", "emea", "mea", "west", "sub", "saharan"}
 _PLACELESS = {"remote", "remotely", "anywhere", "worldwide", "global", "globally", "hybrid", "onsite",
               "on", "site", "flexible", "work", "from", "home", "wfh", "the", "world", "or", "and",
               "in", "fully", "distributed", "virtual", "wide", "any", "country"}
@@ -141,15 +154,16 @@ def _words(text: str) -> list[str]:
 
 
 def _location_conflict(location: str | None, client: ClientConfig) -> str | None:
-    """Why the job's own location is unusable for the client, or None when it is fine/unstated."""
+    """Why the job's own location is unusable for the client, or None when it fits.
+
+    An unstated location is a conflict (a Jumia-style board also lists Lisbon roles). Every
+    word must be placeless ("remote"), one of the client's locations, or a Nigerian/African
+    place: a single foreign word ("Lagos or London") is a conflict."""
     if not location or not location.strip():
-        return None
-    words = _words(location)
-    own = {w for loc in client.locations for w in _words(loc)} - _PLACELESS
-    if any(w in own for w in words):
-        return None
-    foreign = [w for w in words if w not in _PLACELESS]
-    return f"job location '{location.strip()}' is not one of the client's locations" if foreign else None
+        return "job location is not stated"
+    ok = _PLACELESS | NIGERIAN_PLACES | {w for loc in client.locations for w in _words(loc)}
+    foreign = [w for w in _words(location) if w not in ok]
+    return f"job location '{location.strip()}' names a place outside the client's locations ({', '.join(foreign)})" if foreign else None
 
 
 def _reachability(job, employer: dict | None, client: ClientConfig | None = None) -> tuple[str, str]:
@@ -192,14 +206,27 @@ def reachability(job, employer: dict | None) -> str:
     return _reachability(job, employer)[0]
 
 
-def _blocked(job, client: ClientConfig) -> str | None:
+def _domain_hit(domain: str, entry: str) -> bool:
+    """Blocklist entry names this domain: whole domain, a parent of it, or one of its labels."""
+    return (domain == entry or domain.endswith("." + entry)
+            or entry.replace(" ", "") in domain.split("."))
+
+
+def _blocked(conn, job, client: ClientConfig) -> str | None:
+    """The blocklist entry matching the company, the employer domain or a verified contact."""
     company = (_get(job, "company") or "").lower()
-    domain = (_get(job, "employer_domain") or "").lower()
+    domains = [(_get(job, "employer_domain") or "").lower()]
+    addresses = []
+    for r in conn.execute("SELECT address FROM contacts WHERE job_id = ? AND confidence = 'verified'", (job["id"],)):
+        addr = r["address"].strip().lower()
+        addresses.append(addr)
+        domains.append(addr.rsplit("@", 1)[-1])
     for entry in client.blocklist:
         e = entry.strip().lower()
         if not e:
             continue
-        if re.search(r"(?<!\w)" + re.escape(e) + r"(?!\w)", company) or (domain and (domain == e or domain.endswith("." + e))):
+        if (re.search(r"(?<!\w)" + re.escape(e) + r"(?!\w)", company) or e in addresses
+                or any(d and _domain_hit(d, e) for d in domains)):
             return entry
     return None
 
@@ -213,13 +240,22 @@ def _salary_verdict(job, rate: float, floor: int) -> tuple[str, str]:
     return "unknown", "salary not stated or not parseable"
 
 
+def _upstream_mark(job: dict) -> bool:
+    """True when reachability='digest_only' was not written by this gate (or was a kept upstream mark).
+
+    This gate's own digest outcomes carry a gate_reason and are re-evaluable; a harvester's mark has
+    none, and a mark this gate honoured is recorded with STICKY_NOTE so it stays sticky on re-gating."""
+    reason = job.get("gate_reason")
+    return not reason or STICKY_NOTE in reason
+
+
 def gate(conn, job: dict, client: ClientConfig, employer: dict | None, now: datetime) -> tuple[str, str]:
     """(status, reason) for one jobs row. Reads the database; never writes it."""
     now = _dt(now)
 
-    hit = _blocked(job, client)
+    hit = _blocked(conn, job, client)
     if hit:
-        return OUT, f"company/employer matches blocklist entry '{hit}'"
+        return OUT, f"company, employer domain or verified contact matches blocklist entry '{hit}'"
 
     key = cooldown_key(conn, job["id"])
     if key:
@@ -246,9 +282,9 @@ def gate(conn, job: dict, client: ClientConfig, employer: dict | None, now: date
     caps = []
     if not conn.execute("SELECT 1 FROM contacts WHERE job_id = ? AND confidence = 'verified' LIMIT 1",
                         (job["id"],)).fetchone():
-        caps.append("no verified application address")
-    if job.get("reachability") == DIGEST:
-        caps.append("already marked digest_only upstream (kept)")
+        caps.append(NO_CONTACT_NOTE)
+    if job.get("reachability") == DIGEST and _upstream_mark(job):
+        caps.append(STICKY_NOTE)
     if verdict == "unknown":
         caps.append(f"{salary_note}; unknown salary caps at digest_only, never gates out")
     if reach != EMAIL:
@@ -283,16 +319,21 @@ def run(conn, client: ClientConfig, now: datetime | None = None, employers: list
     now = now or datetime.now(timezone.utc)
     registry = _load_registry() if employers is None else employers
     counts = {EMAIL: 0, DIGEST: 0, OUT: 0}
-    rows = conn.execute("SELECT * FROM jobs WHERE status = 'pending' ORDER BY id").fetchall()
+    # Pending jobs, plus digest_only jobs this gate capped for lacking a verified address that
+    # have since gained one (extract_contact retries DNS timeouts): they may now be promoted.
+    rows = conn.execute(
+        "SELECT * FROM jobs WHERE status = 'pending' OR (status = 'digest_only' AND gate_reason LIKE ? "
+        "AND id IN (SELECT job_id FROM contacts WHERE confidence = 'verified')) ORDER BY id",
+        (f"%{NO_CONTACT_NOTE}%",)).fetchall()
     for row in rows:
         job = dict(row)
         try:
             status, reason = gate(conn, job, client, _employer_for(job, registry), now)
             if status == OUT:
-                conn.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, job["id"]))
+                conn.execute("UPDATE jobs SET status = ?, gate_reason = ? WHERE id = ?", (status, reason, job["id"]))
             else:
-                conn.execute("UPDATE jobs SET status = ?, reachability = ? WHERE id = ?",
-                             (status, status, job["id"]))
+                conn.execute("UPDATE jobs SET status = ?, reachability = ?, gate_reason = ? WHERE id = ?",
+                             (status, status, reason, job["id"]))
             conn.commit()
             counts[status] += 1
             log.info("job %s -> %s: %s", job["id"], status, reason)

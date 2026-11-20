@@ -96,7 +96,7 @@ def test_feed_job_stays_digest_when_worldwide_is_contradicted():
 
 
 def test_registry_employer_earns_email_only_on_true_evidence_flag():
-    j = _job(source="greenhouse", body="Remote.")
+    j = _job(source="greenhouse", body="Remote.", location="Remote")
     assert reachability(j, {"hires_from_nigeria": True}) == "email_eligible"
     assert reachability(j, {"hires_from_nigeria": None}) == "digest_only"
     assert reachability(j, {"hires_from_nigeria": False}) == "digest_only"
@@ -114,12 +114,28 @@ def test_ats_job_at_nigeria_hiring_employer_with_nigerian_or_plain_remote_locati
         assert reachability(j, {"hires_from_nigeria": True}) == "email_eligible", loc
 
 
+def test_ats_job_with_unknown_location_is_digest_only():
+    j = _job(source="greenhouse", body="Great role.", location=None)
+    assert reachability(j, {"hires_from_nigeria": True}) == "digest_only"
+
+
+@pytest.mark.parametrize("loc,expected", [
+    ("Remote - Africa", "email_eligible"), ("Remote - EMEA", "email_eligible"),
+    ("Abuja, Nigeria", "email_eligible"), ("Lagos or London", "digest_only"),
+    ("Nigeria or Poland", "digest_only"),
+])
+def test_ats_location_comparison_is_consistent(loc, expected):
+    j = _job(source="greenhouse", body="Great role.", location=loc)
+    assert reachability(j, {"hires_from_nigeria": True}) == expected
+
+
 def test_ats_job_with_conflicting_body_restriction_is_digest_only():
     j = _job(source="greenhouse", body="Must be authorized to work in the US.", location="Remote")
     assert reachability(j, {"hires_from_nigeria": True}) == "digest_only"
 
 
 def test_constants_are_tuples_of_strings():
+    assert isinstance(WORLDWIDE_MARKERS, tuple) and isinstance(CONFLICTING_RESTRICTIONS, tuple)
     assert WORLDWIDE_MARKERS and CONFLICTING_RESTRICTIONS
     assert all(isinstance(x, str) for x in WORLDWIDE_MARKERS + CONFLICTING_RESTRICTIONS)
 
@@ -334,3 +350,108 @@ def test_run_survives_one_bad_job(client, conn, monkeypatch, caplog):
 def test_run_defaults_to_the_committed_registry(client, conn):
     _row(conn, body=GOOD_PAY)
     assert run(conn, client, now=NOW)["email_eligible"] == 1
+
+
+# --- review fixes -------------------------------------------------------
+
+@pytest.mark.parametrize("body", [
+    "We are a US-based startup hiring worldwide. " + GOOD_PAY,
+    "Join us based in Lagos. " + GOOD_PAY,
+    "Apply to us only via email. " + GOOD_PAY,
+])
+def test_pronoun_us_and_non_restrictive_us_based_are_not_gated_out(client, conn, body):
+    j = _row(conn, body=body)
+    assert _g(conn, j, client)[0] == "email_eligible"
+
+
+@pytest.mark.parametrize("body", [
+    "Candidates must be US-based. " + GOOD_PAY,
+    "Must be a US citizen. " + GOOD_PAY,
+    "Applicants must reside in the UK. " + GOOD_PAY,
+    "Requires UK work permit. " + GOOD_PAY,
+])
+def test_real_restrictions_are_still_gated_out(client, conn, body):
+    assert _g(conn, _row(conn, body=body), client)[0] == "gated_out"
+
+
+def test_blocklist_also_checks_the_verified_contact_domain(client, conn):
+    j = _row(conn, company=None, employer_domain=None, contact="hr@badco.com", body=GOOD_PAY)
+    status, reason = _g(conn, j, client)
+    assert status == "gated_out" and "blocklist" in reason.lower()
+
+
+def test_cooldown_boundary_is_exactly_90_days(client, conn):
+    j = _row(conn, body=GOOD_PAY)
+    key = cooldown_key(conn, j["id"])
+    _add_cooldown(conn, client.name, key, NOW - timedelta(days=89, hours=23))
+    assert _g(conn, j, client)[0] == "gated_out"
+    conn.execute("UPDATE company_cooldowns SET last_sent_at = ?", ((NOW - timedelta(days=90)).isoformat(),))
+    conn.commit()
+    assert _g(conn, j, client)[0] == "email_eligible"
+
+
+def test_rejected_contact_does_not_make_job_emailable(client, conn):
+    j = _row(conn, contact=None, body=GOOD_PAY)
+    conn.execute("INSERT INTO contacts (job_id, address, confidence) VALUES (?,?,?)",
+                 (j["id"], "hr@acme.ng", "rejected"))
+    conn.commit()
+    assert _g(conn, j, client)[0] == "digest_only"
+
+
+def test_run_keeps_a_premarked_digest_only_row_digest_only(client, conn):
+    j = _row(conn, reachability="digest_only", body=GOOD_PAY)
+    assert run(conn, client, now=NOW, employers=[]) == {"email_eligible": 0, "digest_only": 1, "gated_out": 0}
+    row = db.get_job(conn, j["id"])
+    assert (row["status"], row["reachability"]) == ("digest_only", "digest_only")
+    # a second run must not promote it either, even though it has a verified contact
+    run(conn, client, now=NOW, employers=[])
+    assert db.get_job(conn, j["id"])["status"] == "digest_only"
+
+
+def test_run_with_missing_contact_settles_digest_only(client, conn):
+    j = _row(conn, contact=None, body=GOOD_PAY)
+    assert run(conn, client, now=NOW, employers=[])["digest_only"] == 1
+    assert db.get_job(conn, j["id"])["status"] == "digest_only"
+
+
+def test_run_persists_the_reason(client, conn):
+    ok = _row(conn, body=GOOD_PAY)
+    low = _row(conn, body="Pay: ₦90,000 monthly")
+    run(conn, client, now=NOW, employers=[])
+    assert "verified" in db.get_job(conn, ok["id"])["gate_reason"]
+    assert "salary below floor" in db.get_job(conn, low["id"])["gate_reason"]
+
+
+def test_late_verified_contact_promotes_a_digest_job_on_a_later_run(client, conn):
+    j = _row(conn, contact=None, body=GOOD_PAY)          # run 1: DNS timed out, nothing verified yet
+    run(conn, client, now=NOW, employers=[])
+    assert db.get_job(conn, j["id"])["status"] == "digest_only"
+    conn.execute("INSERT INTO contacts (job_id, address, confidence) VALUES (?,?,?)",
+                 (j["id"], "hr@acme.ng", "verified"))    # run 2: extract_contact finally verified it
+    conn.commit()
+    assert run(conn, client, now=NOW, employers=[]) == {"email_eligible": 1, "digest_only": 0, "gated_out": 0}
+    row = db.get_job(conn, j["id"])
+    assert (row["status"], row["reachability"]) == ("email_eligible", "email_eligible")
+
+
+def test_late_contact_does_not_promote_when_another_cap_remains(client, conn):
+    j = _row(conn, contact=None, body="Competitive pay.")
+    run(conn, client, now=NOW, employers=[])
+    conn.execute("INSERT INTO contacts (job_id, address, confidence) VALUES (?,?,?)",
+                 (j["id"], "hr@acme.ng", "verified"))
+    conn.commit()
+    run(conn, client, now=NOW, employers=[])
+    assert db.get_job(conn, j["id"])["status"] == "digest_only"
+
+
+def test_init_schema_adds_gate_reason_to_an_older_database(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY, content_hash TEXT, source TEXT, source_url TEXT,"
+                " title TEXT, body TEXT, status TEXT, reachability TEXT)")
+    old.commit()
+    old.close()
+    c = db.connect(path)
+    db.init_schema(c)
+    assert "gate_reason" in [r[1] for r in c.execute("PRAGMA table_info(jobs)")]
