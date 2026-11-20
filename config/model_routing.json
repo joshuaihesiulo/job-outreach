@@ -1,0 +1,6 @@
+{
+  "extract_contact": {"provider": "groq", "model": "llama-3.1-8b-instant"},
+  "score_job": {"provider": "gemini", "model": "gemini-3.8-flash"},
+  "tailor_cv": {"provider": "gemini", "model": "gemini-3.8-flash"},
+  "draft_email": {"provider": "gemini", "model": "gemini-3.8-flash"}
+}
