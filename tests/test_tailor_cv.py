@@ -57,6 +57,12 @@ def _cv(profile):
     return copy.deepcopy(asdict(profile))
 
 
+def _with(profile, **over):
+    cv = _cv(profile)
+    cv.update(over)
+    return cv
+
+
 def _reordered(profile):
     cv = _cv(profile)
     cv["roles"].reverse()
@@ -232,13 +238,11 @@ def test_validator_works_against_the_placeholder_profile():
 
 # --- tailor() behaviour ---
 
-def test_omitted_fields_are_filled_from_profile_and_flag_is_not_model_controlled(profile, conn):
+def test_flag_comes_from_the_profile_not_the_model(profile, conn):
     profile.needs_confirmation = True
     cv = _cv(profile)
-    del cv["phone"], cv["education"]
-    cv["needs_confirmation"] = True
+    del cv["needs_confirmation"]
     out = tailor(conn, _row(), profile, transport=_ok(json.dumps(cv)))
-    assert out["phone"] == profile.phone and out["education"] == profile.education
     assert out["needs_confirmation"] is True
 
 
@@ -281,33 +285,87 @@ def test_claim_error_carries_the_claims(profile, conn):
 # --- constrained headline tailoring ---
 
 def test_headline_exact_match_passes(profile):
-    assert validate_claims({"headline": profile.headline}, profile) == []
+    assert validate_claims(_with(profile, headline=profile.headline), profile) == []
 
 
 def test_headline_recombining_profile_words_passes(profile):
     # words from the headline, skills and role titles, with a connective and punctuation
     for h in ("ML Engineer & Python LLM", "Data Analyst and ML Engineer",
               "LLM / SQL | AI engineer, Python"):
-        assert validate_claims({"headline": h}, profile) == [], h
+        assert validate_claims(_with(profile, headline=h), profile) == [], h
 
 
 def test_headline_with_a_word_not_in_the_profile_is_rejected(profile):
-    claims = validate_claims({"headline": "Senior AI engineer"}, profile)
+    claims = validate_claims(_with(profile, headline="Senior AI engineer"), profile)
     assert any("senior" in c for c in claims)
 
 
 def test_headline_adding_years_of_experience_is_rejected(profile):
-    claims = validate_claims({"headline": "AI engineer, 10 years"}, profile)
+    claims = validate_claims(_with(profile, headline="AI engineer, 10 years"), profile)
     assert any("'10'" in c for c in claims) and any("years" in c for c in claims)
-    assert validate_claims({"headline": "AI engineer 5x"}, profile)
-    assert validate_claims({"headline": "AI engineer ١٠"}, profile)  # Arabic-Indic 10
+    assert validate_claims(_with(profile, headline="AI engineer 5x"), profile)
+    assert validate_claims(_with(profile, headline="AI engineer ١٠"), profile)  # Arabic-Indic 10
 
 
 def test_headline_number_allowed_only_if_in_profile_skills(profile):
     profile.skills.append("GPT-4")
-    assert validate_claims({"headline": "GPT-4 engineer"}, profile) == []
-    assert validate_claims({"headline": "GPT-5 engineer"}, profile)
+    assert validate_claims(_with(profile, headline="GPT-4 engineer"), profile) == []
+    assert validate_claims(_with(profile, headline="GPT-5 engineer"), profile)
 
 
 def test_headline_non_text_is_rejected(profile):
-    assert validate_claims({"headline": ["AI engineer"]}, profile)
+    assert validate_claims(_with(profile, headline=["AI engineer"]), profile)
+
+
+# --- completeness: "nothing to verify" must not mean "verified" ---
+
+@pytest.mark.parametrize("cv_factory", [
+    lambda p: {"roles": [], "skills": []},
+    lambda p: {},
+    lambda p: {"skills": ["Python"]},
+    lambda p: {"roles": _cv(p)["roles"]},
+    lambda p: {"name": "Ada Test"},
+    lambda p: _with(p, roles=[]),
+    lambda p: _with(p, skills=[]),
+    lambda p: _with(p, headline=""),
+    lambda p: _with(p, headline="   "),
+    lambda p: _with(p, summary=""),
+    lambda p: _with(p, roles=[dict(r, bullets=[]) for r in _cv(p)["roles"]]),
+    lambda p: _with(p, roles=[{k: v for k, v in r.items() if k != "bullets"} for r in _cv(p)["roles"]]),
+])
+def test_empty_or_gutted_cv_is_rejected(profile, conn, cv_factory):
+    cv = cv_factory(profile)
+    assert validate_claims(cv, profile)
+    with pytest.raises(ClaimValidationError):
+        tailor(conn, _row(), profile, transport=_ok(json.dumps(cv)))
+
+
+def test_missing_field_is_a_claim_not_a_fallback(profile):
+    cv = _cv(profile)
+    del cv["phone"]
+    assert any("phone" in c and "missing" in c for c in validate_claims(cv, profile))
+
+
+def test_keeping_at_least_half_the_roles_is_allowed(profile):
+    cv = _cv(profile)
+    cv["roles"] = cv["roles"][:1]  # 1 of 2
+    assert validate_claims(cv, profile) == []
+    profile.roles.append(dict(profile.roles[1], employer="Gamma Co"))
+    cv = _cv(profile)
+    cv["roles"] = cv["roles"][:1]  # 1 of 3: less than ceil(3/2) = 2
+    assert any("at least 2" in c for c in validate_claims(cv, profile))
+    cv["roles"] = cv["roles"] + _cv(profile)["roles"][1:2]
+    assert validate_claims(cv, profile) == []
+
+
+def test_duplicate_skills_and_bullets_are_rejected(profile):
+    cv = _with(profile, skills=["Python", "python", "SQL"])
+    assert any("more than once" in c for c in validate_claims(cv, profile))
+    cv = _cv(profile)
+    cv["roles"][0]["bullets"] = ["Built a RAG search tool", "built  a rag search tool"]
+    assert any("more than once" in c for c in validate_claims(cv, profile))
+
+
+def test_placeholder_profile_empty_lists_are_not_demanded():
+    p = MasterProfile.load(Path(__file__).resolve().parent.parent / "profiles" / "joshua.json")
+    assert p.skills == [] and validate_claims(_cv(p), p) == []

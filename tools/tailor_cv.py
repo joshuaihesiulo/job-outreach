@@ -18,8 +18,9 @@ anything it cannot verify is reported as unsupported. Rules (text compared case-
 with whitespace collapsed; "Acme Labs" == " ACME  labs", but "Acme Laboratories" fails):
   - name, email, phone: must equal the profile's values. links: each one in the profile.
   - headline: may be recombined, but every word (and number) must occur in the profile's own
-    headline, skills or role titles, plus "and"; so no invented seniority or years of experience. needs_confirmation can not differ; tailor() always takes it from the profile.
-  - skills: every entry must be in the profile's skills.
+    headline, skills or role titles, plus "and"; so no invented seniority or years of experience.
+  - needs_confirmation: can not differ; tailor() always takes it from the profile.
+  - skills: every entry must be in the profile's skills, with no duplicates.
   - roles: employer must be a profile employer, and title/start/end must be the SAME profile
     role's values (a title cannot be moved onto other dates). Other keys must match the source
     role. Bullet wording is free, but every number in a bullet must occur in THAT role's source
@@ -29,6 +30,11 @@ with whitespace collapsed; "Acme Labs" == " ACME  labs", but "Acme Laboratories"
   - education: each entry must be covered by one profile entry (no new degrees or schools).
   - summary: free wording, but numbers must occur in the profile's summary, roles or projects.
   - any key the master profile does not have is rejected.
+  - completeness: every profile field except needs_confirmation must be PRESENT (a missing key
+    is a claim, never a silent fallback to the profile). When the profile has roles, the CV keeps
+    at least half of them (rounded up, min 1), and each kept role keeps bullets if its source has
+    any; non-empty skills, headline and summary stay non-empty; skills and bullets have no
+    duplicates. Dropping the least relevant roles is allowed, gutting the CV is not.
 Numbers: tokens like 35, 2021, 3.11, 1,000 (commas dropped; other forms, e.g. 35.0, are distinct
 tokens). Non-ASCII digits are converted first, so they cannot evade the check. Large quantity
 words (hundred, thousand, million, doubled, twice ...) must also occur in the source text.
@@ -183,6 +189,15 @@ def _check_headline(value, profile: MasterProfile, claims: list[str]) -> None:
                       "skills or role titles")
 
 
+def _check_unique(label: str, items: list, claims: list[str]) -> None:
+    seen = set()
+    for item in items:
+        key = _canon(item) if isinstance(item, str) else None
+        if key is not None and key in seen:
+            claims.append(f"{label}: {item!r} is listed more than once")
+        seen.add(key)
+
+
 def _check_free_text(label: str, value, source: list[str], claims: list[str]) -> None:
     texts = _text_list(value)
     if texts is None:
@@ -220,12 +235,15 @@ def _check_role(i: int, role, profile: MasterProfile, seen: set, claims: list[st
     for k, v in role.items():
         if k not in ROLE_FIELDS and k != "bullets" and not _covered(_canon(v), _canon(src.get(k))):
             claims.append(f"role {employer!r}: {k} {v!r} is not in the master profile")
+    if src.get("bullets") and not role.get("bullets"):
+        claims.append(f"role {employer!r}: bullets are missing or empty but the profile has them")
     if "bullets" in role:
         source = _strings(src.get("bullets", [])) + [str(src.get("start", "")), str(src.get("end", ""))]
         if not isinstance(role["bullets"], list):
             claims.append(f"role {employer!r}: bullets must be a list, got {role['bullets']!r}")
         else:
             _check_free_text(f"role {employer!r} bullets", role["bullets"], source, claims)
+            _check_unique(f"role {employer!r} bullets", role["bullets"], claims)
 
 
 def _check_project(i: int, project, profile: MasterProfile, claims: list[str]) -> None:
@@ -255,6 +273,12 @@ def validate_claims(tailored: dict, profile: MasterProfile) -> list[str]:
     for k in tailored:
         if k not in allowed:
             claims.append(f"unknown field {k!r} is not part of the master profile")
+    for f in sorted(allowed - {"needs_confirmation"}):
+        if f not in tailored:
+            claims.append(f"required field {f!r} is missing from the tailored CV")
+    for f in ("headline", "summary"):
+        if isinstance(tailored.get(f), str) and not tailored[f].strip() and getattr(profile, f).strip():
+            claims.append(f"{f} is empty but the master profile has one")
     for f in SCALAR_FIELDS:
         if f in tailored and _canon(tailored[f]) != _canon(getattr(profile, f)):
             claims.append(f"{f} {tailored[f]!r} differs from the master profile")
@@ -272,6 +296,10 @@ def validate_claims(tailored: dict, profile: MasterProfile) -> list[str]:
         for s in tailored[f]:
             if not isinstance(s, str) or _canon(s) not in have:
                 claims.append(f"{f[:-1]} {s!r} is not in the master profile")
+        if f == "skills":
+            _check_unique("skills", tailored[f], claims)
+            if have and not tailored[f]:
+                claims.append("skills is empty but the master profile lists skills")
     if "summary" in tailored:
         source = [profile.summary] + _strings(profile.roles) + _strings(profile.projects)
         _check_free_text("summary", tailored["summary"], source, claims)
@@ -280,6 +308,10 @@ def validate_claims(tailored: dict, profile: MasterProfile) -> list[str]:
         if name in tailored and not isinstance(items, list):
             claims.append(f"{name}: expected a list, got {items!r}")
     if isinstance(tailored.get("roles"), list):
+        needed = max(1, -(-len(profile.roles) // 2)) if profile.roles else 0
+        if len(tailored["roles"]) < needed:
+            claims.append(f"roles: {len(tailored['roles'])} kept but at least {needed} of the "
+                          f"profile's {len(profile.roles)} must be kept")
         seen: set = set()
         for i, role in enumerate(tailored["roles"]):
             _check_role(i, role, profile, seen, claims)
@@ -328,8 +360,8 @@ def tailor(conn, job: dict, profile: MasterProfile, *, transport=None) -> dict:
         log.warning("tailored CV for job %s rejected, %d unsupported claim(s): %s",
                     job.get("id"), len(claims), "; ".join(claims))
         raise ClaimValidationError(claims)
-    # Fields the model omitted come from the profile (verified truth); the flag is never the model's.
-    return {**asdict(profile), **data, "needs_confirmation": profile.needs_confirmation}
+    # validate_claims requires every field to be present; the flag is never the model's.
+    return {**data, "needs_confirmation": profile.needs_confirmation}
 
 
 def main(argv: list[str] | None = None) -> int:
