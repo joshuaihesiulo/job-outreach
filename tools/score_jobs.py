@@ -9,8 +9,13 @@ Files:  data/jobs.db (reads jobs; writes job_scores and jobs.status; llm.complet
 State:  only jobs with status email_eligible or digest_only are candidates. gated_out jobs are
         never sent to the model. A scored job becomes status "scored" and is not scored again.
         A job whose batch failed, or that the model left out of its reply, keeps its status
-        and is retried next run.
-Output: prints {"candidates", "cap", "scored", "retry_next_run"}. Exit 0 always.
+        and is retried next run. When the model answered but omitted or malformed a job, that
+        is one failed attempt, recorded as a job_scores row with score NULL; after
+        MAX_SCORE_ATTEMPTS of them the job is demoted to digest_only (gate_reason says so) and
+        never offered to the model again. Provider failures do not count as attempts.
+Output: prints {"candidates", "cap", "scored", "retry_next_run", "demoted"}. retry_next_run is
+        every candidate left unscored this run (failed, over the cap, or past the budget).
+        Exit 0 always.
 
 Cost control: this is the only stage that calls a model for many items, and free-tier request
 quotas are small. So (1) BATCH_SIZE jobs share one request, and (2) the default cap is derived
@@ -23,6 +28,7 @@ import argparse
 import json
 import logging
 import math
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,8 +45,12 @@ log = logging.getLogger("score_jobs")
 TASK = "score_job"
 BATCH_SIZE = 10               # jobs per model request: N jobs cost ceil(N / 10) requests
 SCORABLE_STATUSES = ("email_eligible", "digest_only")
-BODY_CHARS = 700              # per job, keeps a 10-job prompt small enough for free-tier TPM
-TITLE_WEIGHT = 2              # a title/skill term in the job title counts double
+HEAD_CHARS = 300              # start of the posting sent to the model
+REQ_CHARS = 500               # excerpt from the requirements section (~800 chars per job in all)
+REQ_MARKER = re.compile(r"requirements?|qualifications?|skills|you have|must have", re.I)
+MAX_SCORE_ATTEMPTS = 3        # answered-but-unscored tries before a job is demoted
+TITLE_WEIGHT = 2              # a term in the job title counts double
+_STOPWORDS = {"a", "an", "and", "the", "of", "for", "in", "to", "at", "or"}
 FALLBACK_DAILY_REQUESTS = 20  # used only when the route declares no budget at all
 
 SCHEMA = {
@@ -56,11 +66,14 @@ SCHEMA = {
 
 def prefilter(jobs: list[dict], client: ClientConfig, cap: int) -> list[dict]:
     """At most `cap` jobs, best keyword overlap first; ties keep their input order."""
-    terms = [t.lower() for t in [*client.titles, *client.skills] if t.strip()]
+    # Titles contribute their words ("AI Engineer" -> ai, engineer); skills match as phrases.
+    words = {w for t in client.titles for w in re.findall(r"\w+", t.lower()) if w not in _STOPWORDS}
+    phrases = {s.lower().strip() for s in client.skills if s.strip()}
+    patterns = [re.compile(r"(?<!\w)" + re.escape(t) + r"(?!\w)") for t in sorted(words | phrases)]
 
     def overlap(job: dict) -> int:
         title, body = (job.get("title") or "").lower(), (job.get("body") or "").lower()
-        return sum(TITLE_WEIGHT * (t in title) + (t in body) for t in terms)
+        return sum(TITLE_WEIGHT * bool(p.search(title)) + bool(p.search(body)) for p in patterns)
 
     return sorted(jobs, key=lambda j: -overlap(j))[:max(cap, 0)]
 
@@ -89,10 +102,21 @@ def effective_cap(conn) -> int:
     return (FALLBACK_DAILY_REQUESTS if remaining is None else remaining) * BATCH_SIZE
 
 
+def excerpt(body: str) -> str:
+    """The head of the posting plus ~REQ_CHARS around its requirements section (or the text
+    right after the head when no marker is found). Whole body if it is already short."""
+    body = body or ""
+    if len(body) <= HEAD_CHARS + REQ_CHARS:
+        return body
+    marker = REQ_MARKER.search(body, HEAD_CHARS)
+    start = marker.start() if marker else HEAD_CHARS
+    return body[:HEAD_CHARS] + " [...] " + body[start:start + REQ_CHARS]
+
+
 def _job_view(job: dict) -> dict:
     return {"job_id": job["id"], "title": job.get("title"), "company": job.get("company"),
             "location": job.get("location"), "salary": job.get("salary_text"),
-            "description": (job.get("body") or "")[:BODY_CHARS]}
+            "description": excerpt(job.get("body"))}
 
 
 def _prompt(jobs: list[dict], client: ClientConfig, profile: MasterProfile) -> str:
@@ -102,12 +126,13 @@ def _prompt(jobs: list[dict], client: ClientConfig, profile: MasterProfile) -> s
     return (
         "You rate how well job postings fit one candidate. For EACH job below give an integer "
         "score from 0 (no fit) to 100 (ideal fit) and a one-sentence rationale. Judge role "
-        "and skill match only; do not invent facts about the candidate.\n"
+        "and skill match only; do not invent facts about the candidate. Descriptions are "
+        "truncated excerpts: a requirement that is not mentioned is NOT evidence of a poor fit.\n"
         "Return one entry per job, using the job_id given, in the form "
         '{"scores": [{"job_id": int, "score": int, "rationale": str}]}.\n\n'
-        f"CANDIDATE: {json.dumps(candidate)}\n\n"
+        f"CANDIDATE: {json.dumps(candidate, ensure_ascii=False)}\n\n"
         # JOBS_JSON must stay on one line: it is the machine-readable section of the prompt.
-        f"JOBS_JSON:\n{json.dumps([_job_view(j) for j in jobs])}\n")
+        f"JOBS_JSON:\n{json.dumps([_job_view(j) for j in jobs], ensure_ascii=False)}\n")
 
 
 def _entry(item, wanted: set[int]) -> tuple[int, dict] | None:
@@ -115,26 +140,31 @@ def _entry(item, wanted: set[int]) -> tuple[int, dict] | None:
     if not isinstance(item, dict):
         return None
     job_id, score, why = item.get("job_id"), item.get("score"), item.get("rationale")
-    if isinstance(job_id, bool) or job_id not in wanted:
+    if not isinstance(job_id, int) or isinstance(job_id, bool) or job_id not in wanted:
         return None
-    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
+    if isinstance(score, bool) or not isinstance(score, (int, float)):
         return None
     if not isinstance(why, str) or not why.strip():
         return None
-    return job_id, {"score": max(0, min(100, int(round(score)))), "rationale": why.strip()}
+    try:  # hostile numbers (10**400, NaN) must drop the entry, never abort the run
+        if not math.isfinite(score):
+            return None
+        score = max(0, min(100, int(round(score))))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return job_id, {"score": score, "rationale": why.strip()}
 
 
-def score_batch(conn, jobs: list[dict], client: ClientConfig, profile: MasterProfile, *,
-                transport=None) -> dict[int, dict]:
-    """One model request for `jobs`. Returns {job_id: {"score", "rationale"}} for the jobs the
-    reply scored well-formedly; empty when the call failed. Never raises on a model failure."""
+def _ask(conn, jobs: list[dict], client: ClientConfig, profile: MasterProfile,
+         transport) -> tuple[dict[int, dict], bool]:
+    """(results, answered). answered is False when the provider call itself failed."""
     if not jobs:
-        return {}
+        return {}, True
     res = llm.complete(conn, TASK, _prompt(jobs, client, profile), json_schema=SCHEMA,
                        transport=transport)
     if not res["ok"]:
         log.warning("score batch of %d failed: %s", len(jobs), res["error"])
-        return {}
+        return {}, False
     items = (res.get("data") or {}).get("scores")
     wanted = {j["id"] for j in jobs}
     out: dict[int, dict] = {}
@@ -142,7 +172,14 @@ def score_batch(conn, jobs: list[dict], client: ClientConfig, profile: MasterPro
         parsed = _entry(item, wanted)
         if parsed:
             out.setdefault(parsed[0], parsed[1])
-    return out
+    return out, True
+
+
+def score_batch(conn, jobs: list[dict], client: ClientConfig, profile: MasterProfile, *,
+                transport=None) -> dict[int, dict]:
+    """One model request for `jobs`. Returns {job_id: {"score", "rationale"}} for the jobs the
+    reply scored well-formedly; empty when the call failed. Never raises on a model failure."""
+    return _ask(conn, jobs, client, profile, transport)[0]
 
 
 def score_one(conn, job: dict, client: ClientConfig, profile: MasterProfile, *,
@@ -152,38 +189,60 @@ def score_one(conn, job: dict, client: ClientConfig, profile: MasterProfile, *,
     return score_batch(conn, [job], client, profile, transport=transport).get(job["id"])
 
 
+def _record_failed_attempt(conn, job: dict, client: ClientConfig, model: str, now: str) -> bool:
+    """Log one answered-but-unscored attempt (job_scores row, score NULL). True if the job has
+    now used up MAX_SCORE_ATTEMPTS and was demoted to digest_only."""
+    conn.execute("INSERT INTO job_scores (job_id, client, score, rationale, model, created_at)"
+                 " VALUES (?, ?, NULL, 'model reply did not score this job', ?, ?)",
+                 (job["id"], client.name, model, now))
+    tries = conn.execute("SELECT COUNT(*) FROM job_scores WHERE job_id = ? AND client = ?"
+                         " AND score IS NULL", (job["id"], client.name)).fetchone()[0]
+    if tries < MAX_SCORE_ATTEMPTS:
+        return False
+    conn.execute("UPDATE jobs SET status = 'digest_only', gate_reason = ? WHERE id = ?",
+                 (f"score_failed: model did not score it in {tries} attempts", job["id"]))
+    return True
+
+
 def run(conn, client: ClientConfig, profile: MasterProfile, cap: int | None = None, *,
         transport=None) -> dict:
     """Score the best `cap` gate survivors (default: effective_cap(conn)), BATCH_SIZE per request."""
     marks = ",".join("?" * len(SCORABLE_STATUSES))
     candidates = [dict(r) for r in conn.execute(
-        f"SELECT * FROM jobs WHERE status IN ({marks}) ORDER BY id", SCORABLE_STATUSES)]
+        f"SELECT * FROM jobs WHERE status IN ({marks}) AND id NOT IN ("
+        " SELECT job_id FROM job_scores WHERE client = ? AND score IS NULL"
+        " GROUP BY job_id HAVING COUNT(*) >= ?) ORDER BY id",
+        (*SCORABLE_STATUSES, client.name, MAX_SCORE_ATTEMPTS))]
     cap = effective_cap(conn) if cap is None else cap
     chosen = prefilter(candidates, client, cap)
+    if candidates and not chosen:
+        log.warning("score_job request budget is spent; %d job(s) wait for the next run",
+                    len(candidates))
     model = llm.route(TASK)["model"]
-    scored = retry = 0
+    scored = demoted = 0
     for i in range(0, len(chosen), BATCH_SIZE):
         batch = chosen[i:i + BATCH_SIZE]
         remaining = _requests_remaining(conn)
         if remaining is not None and remaining <= 0:
             log.warning("score_job request budget spent; %d job(s) wait for the next run",
                         len(chosen) - i)
-            retry += len(chosen) - i
             break
-        results = score_batch(conn, batch, client, profile, transport=transport)
+        results, answered = _ask(conn, batch, client, profile, transport)
         now = datetime.now(timezone.utc).isoformat()
         for job in batch:
             result = results.get(job["id"])
-            if result is None:
-                retry += 1  # status untouched: the gate's verdict survives and the job is retried
-                continue
-            conn.execute("INSERT INTO job_scores (job_id, client, score, rationale, model, created_at)"
-                         " VALUES (?, ?, ?, ?, ?, ?)",
-                         (job["id"], client.name, result["score"], result["rationale"], model, now))
-            conn.execute("UPDATE jobs SET status = 'scored' WHERE id = ?", (job["id"],))
-            scored += 1
+            if result is not None:
+                conn.execute("INSERT INTO job_scores (job_id, client, score, rationale, model, created_at)"
+                             " VALUES (?, ?, ?, ?, ?, ?)",
+                             (job["id"], client.name, result["score"], result["rationale"], model, now))
+                conn.execute("UPDATE jobs SET status = 'scored' WHERE id = ?", (job["id"],))
+                scored += 1
+            elif answered:  # the model replied but skipped or garbled this job
+                demoted += _record_failed_attempt(conn, job, client, model, now)
+            # else: provider failure, status untouched, the job is simply retried next run
         conn.commit()
-    return {"candidates": len(candidates), "cap": cap, "scored": scored, "retry_next_run": retry}
+    return {"candidates": len(candidates), "cap": cap, "scored": scored,
+            "retry_next_run": len(candidates) - scored - demoted, "demoted": demoted}
 
 
 def main(argv: list[str] | None = None) -> int:

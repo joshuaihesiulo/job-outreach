@@ -251,3 +251,120 @@ def test_explicit_cap_overrides_the_route(conn, client, profile):
     _insert_jobs(conn, 5)
     stats = run(conn, client, profile, cap=2, transport=_scoring_transport())
     assert stats["scored"] == 2 and stats["cap"] == 2
+
+
+# --- review fixes ---
+
+def test_unhashable_job_id_is_dropped_not_fatal(conn, client, profile):
+    body = '{"scores": [{"job_id": [1], "score": 10, "rationale": "x"}, ' \
+           '{"job_id": 2, "score": 70, "rationale": "ok"}]}'
+    out = score_batch(conn, [_row(id=1), _row(id=2)], client, profile, transport=_ok(body))
+    assert set(out) == {2}
+
+
+def test_huge_score_is_dropped_not_fatal(conn, client, profile):
+    body = '{"scores": [{"job_id": 1, "score": 1' + "0" * 400 + ', "rationale": "x"}, ' \
+           '{"job_id": 2, "score": 1e999, "rationale": "x"}, ' \
+           '{"job_id": 3, "score": 55, "rationale": "ok"}]}'
+    out = score_batch(conn, [_row(id=1), _row(id=2), _row(id=3)], client, profile,
+                      transport=_ok(body))
+    assert set(out) == {3}
+
+
+def test_hostile_entry_does_not_sink_the_run(conn, client, profile):
+    ids = _insert_jobs(conn, 2)
+    body = json.dumps({"scores": [{"job_id": [ids[0]], "score": 1, "rationale": "x"},
+                                  {"job_id": ids[1], "score": 60, "rationale": "ok"}]})
+    stats = run(conn, client, profile, transport=_ok(body))
+    assert stats["scored"] == 1
+
+
+def test_excerpt_captures_a_requirements_block_late_in_the_body():
+    body = ("About us " * 200) + "Requirements: five years of Kubernetes and Rust. " + ("tail " * 300)
+    out = score_jobs.excerpt(body)
+    assert "Kubernetes and Rust" in out
+    assert out.startswith("About us")
+    assert len(out) <= score_jobs.HEAD_CHARS + score_jobs.REQ_CHARS + len(" [...] ")
+
+
+def test_excerpt_without_marker_takes_the_text_after_the_head():
+    body = "a" * score_jobs.HEAD_CHARS + "b" * 2000
+    out = score_jobs.excerpt(body)
+    assert out.count("b") == score_jobs.REQ_CHARS and len(out) < len(body)
+
+
+def test_short_body_is_sent_whole():
+    assert score_jobs.excerpt("short body") == "short body"
+
+
+def test_prompt_says_descriptions_are_truncated_and_keeps_naira(client, profile):
+    prompt = score_jobs._prompt([_row(salary_text="₦300,000")], client, profile)
+    assert "truncated" in prompt and "₦300,000" in prompt and "\\u20a6" not in prompt
+
+
+def test_job_the_model_keeps_omitting_is_demoted_after_three_attempts(conn, client, profile):
+    good, bad = _insert_job(conn), _insert_job(conn)
+    for attempt in range(score_jobs.MAX_SCORE_ATTEMPTS):
+        body = json.dumps({"scores": [{"job_id": good, "score": 50, "rationale": "x"}]})
+        # the good job is scored on run 1; afterwards only the bad one is offered
+        stats = run(conn, client, profile, transport=_ok(body))
+    row = db.get_job(conn, bad)
+    assert row["status"] == "digest_only" and "score_failed" in row["gate_reason"]
+    assert stats["demoted"] == 1 and stats["retry_next_run"] == 0
+    sent = []
+    run(conn, client, profile, transport=_scoring_transport(log=sent))
+    assert sent == []  # never offered to the model again
+
+
+def test_attempts_below_the_limit_keep_the_gate_status(conn, client, profile):
+    bad = _insert_job(conn, status="email_eligible")
+    run(conn, client, profile, transport=_ok('{"scores": []}'))
+    assert db.get_job(conn, bad)["status"] == "email_eligible"
+
+
+def test_provider_failures_do_not_count_as_attempts(conn, client, profile):
+    bad = _insert_job(conn)
+    for _ in range(score_jobs.MAX_SCORE_ATTEMPTS + 1):
+        run(conn, client, profile, transport=lambda *a: (400, {"error": "bad"}))
+    assert db.get_job(conn, bad)["status"] == "email_eligible"
+    assert conn.execute("SELECT COUNT(*) FROM job_scores").fetchone()[0] == 0
+
+
+def test_retry_next_run_is_honest_when_the_budget_is_zero(conn, client, profile, monkeypatch):
+    monkeypatch.setattr(llm, "route", lambda task: _route(own=0, shared=80))
+    _insert_jobs(conn, 3)
+    sent = []
+    stats = run(conn, client, profile, transport=_scoring_transport(log=sent))
+    assert stats["cap"] == 0 and stats["scored"] == 0 and stats["retry_next_run"] == 3
+    assert sent == []
+
+
+def test_loop_stops_when_the_shared_pool_drains_mid_run(conn, client, profile, monkeypatch):
+    monkeypatch.setattr(llm, "route", lambda task: _route(own=40, shared=50))
+    _insert_jobs(conn, BATCH_SIZE * 3)
+    inner = _scoring_transport()
+    now = datetime.now(timezone.utc).isoformat()
+
+    def draining(url, headers, payload, timeout):
+        # extract_contact (same pool) spends the rest of the shared budget during batch 1
+        conn.executemany("INSERT INTO model_calls (task, provider, model, ok, created_at)"
+                         " VALUES ('extract_contact', 'groq', 'm', 1, ?)", [(now,)] * 49)
+        conn.commit()
+        return inner(url, headers, payload, timeout)
+
+    stats = run(conn, client, profile, transport=draining)
+    own_calls = conn.execute("SELECT COUNT(*) FROM model_calls WHERE task = 'score_job'").fetchone()[0]
+    assert own_calls == 1  # per-task budget (40) had room; the shared pool did not
+    assert stats["scored"] == BATCH_SIZE and stats["retry_next_run"] == BATCH_SIZE * 2
+
+
+def test_prefilter_uses_word_boundaries_and_title_words(client):
+    client.skills = ["go"]
+    rows = [_row(id=1, title="Chef", body="we are going to cook algorithms"),
+            _row(id=2, title="Chef", body="build services in Go"),
+            _row(id=3, title="Chef", body="Experienced engineer wanted")]
+    assert [r["id"] for r in prefilter(rows, client, cap=3)][:2] == [2, 3]
+    # "AI Engineer" matches a title like "Senior Engineer" through its word "engineer"
+    out = prefilter([_row(id=4, title="Chef", body="cook"),
+                     _row(id=5, title="Senior Engineer", body="cook")], client, cap=1)
+    assert out[0]["id"] == 5
