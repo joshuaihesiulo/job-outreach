@@ -12,13 +12,14 @@ Output: render() returns out_path. The CLI prints it. Raises RenderError, and wr
         quietly incomplete or mangled CV reaching an employer is worse than no CV.
 
 Template (A4, fixed; the model never chooses layout): name, headline, contact line (email,
-phone, links), then Summary, Experience, Projects, Skills, Education. Roles are drawn in the
-order given (the master profile and the tailor keep them newest first). A section with nothing
-in it is omitted, heading included. Pages break automatically, so a long CV runs onto more
+phone, links), then Summary, Experience, Projects, Skills, Education. Roles are drawn by end
+date, newest first (open-ended first, unreadable dates last, ties keep incoming order;
+bullets keep the order given). A section with nothing in it is omitted, heading included. Pages break automatically, so a long CV runs onto more
 pages rather than being cut; every string wraps inside the margins and none is shortened.
 """
 import argparse
 import json
+import re
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
@@ -58,6 +59,18 @@ def _dates(item: dict) -> str:
     return " – ".join(p for p in (start, end) if p)
 
 
+_PRESENT = {"present", "current", "now", "ongoing", "to date"}
+
+
+def _recency(end: str) -> tuple[int, int]:
+    """Sort key, smallest first: open-ended roles, then end year descending, then roles whose
+    end cannot be read. Never raises; this is presentation only."""
+    if not end or end.lower() in _PRESENT:
+        return (0, 0)
+    year = re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", end)
+    return (1, -int(year.group())) if year else (2, 0)
+
+
 def _prepare(cv: dict) -> dict:
     """Validate and normalise the input into plain strings, before any drawing happens."""
     if not isinstance(cv, dict):
@@ -83,7 +96,9 @@ def _prepare(cv: dict) -> dict:
         title, dates = _text(r["title"], "title"), _dates(r)
         out["roles"].append({"employer": _text(r["employer"], f"roles[{i}].employer"),
                              "sub": "  |  ".join(p for p in (title, dates) if p),
-                             "bullets": _text_list(r["bullets"], f"roles[{i}].bullets")})
+                             "bullets": _text_list(r["bullets"], f"roles[{i}].bullets"),
+                             "end": _text(r["end"], f"roles[{i}].end")})
+    out["roles"].sort(key=lambda r: _recency(r["end"]))  # stable: ties keep incoming order
     out["projects"] = []
     for i, p in enumerate(cv["projects"]):
         stack = p.get("stack") or []

@@ -141,3 +141,17 @@ def test_malformed_input_raises_rather_than_emitting_a_partial_cv(tmp_path, prof
     with pytest.raises(RenderError):
         render(cv, tmp_path / "cv.pdf")
     assert not (tmp_path / "cv.pdf").exists()
+
+
+def test_roles_are_rendered_newest_first_whatever_order_they_arrive_in(tmp_path, profile):
+    def role(emp, end):
+        return {"employer": emp, "title": "T", "start": "2000", "end": end, "bullets": ["b1", "a1"]}
+    cv = _tailored(profile)
+    cv["roles"] = [role("OldCo", "2021"), role("MidCo", "Jan 2022"), role("OddCo", "sometime"),
+                   role("NowCo", "Present"), role("SlashCo", "05/2023"), role("IsoCo", "2023-05"),
+                   role("BlankCo", "")]
+    text = _pdf_text(render(cv, tmp_path / "cv.pdf"))
+    names = ["OldCo", "MidCo", "OddCo", "NowCo", "SlashCo", "IsoCo", "BlankCo"]
+    # Present/blank first (incoming order kept), ties stable, unparseable last.
+    assert sorted(names, key=text.index) == ["NowCo", "BlankCo", "SlashCo", "IsoCo", "MidCo", "OldCo", "OddCo"]
+    assert text.index("b1") < text.index("a1")  # bullet order untouched
