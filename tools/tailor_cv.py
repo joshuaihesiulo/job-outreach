@@ -16,8 +16,9 @@ Anti-fabrication: the prompt asks the model to reorder and reword only, but the 
 trusted. validate_claims() checks the reply against the master profile, and it fails closed:
 anything it cannot verify is reported as unsupported. Rules (text compared case-insensitively
 with whitespace collapsed; "Acme Labs" == " ACME  labs", but "Acme Laboratories" fails):
-  - name, email, phone, headline, links: must equal the profile's values (links: each one in
-    the profile). needs_confirmation can not differ; tailor() always takes it from the profile.
+  - name, email, phone: must equal the profile's values. links: each one in the profile.
+  - headline: may be recombined, but every word (and number) must occur in the profile's own
+    headline, skills or role titles, plus "and"; so no invented seniority or years of experience. needs_confirmation can not differ; tailor() always takes it from the profile.
   - skills: every entry must be in the profile's skills.
   - roles: employer must be a profile employer, and title/start/end must be the SAME profile
     role's values (a title cannot be moved onto other dates). Other keys must match the source
@@ -55,10 +56,12 @@ log = logging.getLogger("tailor_cv")
 
 TASK = "tailor_cv"
 BODY_CHARS = 4000  # posting text sent to the model
-SCALAR_FIELDS = ("name", "email", "phone", "headline")
+SCALAR_FIELDS = ("name", "email", "phone")
 ROLE_FIELDS = ("employer", "title", "start", "end")
 FREE_TEXT_KEYS = ("bullets", "description", "summary", "details")  # wording free, numbers checked
 PROJECT_ID_KEYS = ("name", "title")
+_WORD = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)*")
+_HEADLINE_CONNECTIVES = {"and"}  # "&", "|", "/", "-", "," are punctuation and never tokenised
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _QUANTITY_WORDS = re.compile(
     r"\b(?:tens|hundreds?|thousands?|millions?|billions?|trillions?|dozens?|double[ds]?|"
@@ -162,6 +165,24 @@ def _text_list(value) -> list[str] | None:
     return None
 
 
+def _words(text: str) -> set[str]:
+    return set(_WORD.findall(_digits_to_ascii(_norm(text))))
+
+
+def _check_headline(value, profile: MasterProfile, claims: list[str]) -> None:
+    if not isinstance(value, str):
+        claims.append(f"headline: expected text, got {value!r}")
+        return
+    titles = [r.get("title") for r in profile.roles if isinstance(r, dict)]
+    allowed = set(_HEADLINE_CONNECTIVES)
+    for text in [profile.headline, *profile.skills, *titles]:
+        if isinstance(text, str):
+            allowed |= _words(text)
+    for bad in sorted(_words(value) - allowed):
+        claims.append(f"headline {value!r}: {bad!r} does not appear in the profile's headline, "
+                      "skills or role titles")
+
+
 def _check_free_text(label: str, value, source: list[str], claims: list[str]) -> None:
     texts = _text_list(value)
     if texts is None:
@@ -237,6 +258,8 @@ def validate_claims(tailored: dict, profile: MasterProfile) -> list[str]:
     for f in SCALAR_FIELDS:
         if f in tailored and _canon(tailored[f]) != _canon(getattr(profile, f)):
             claims.append(f"{f} {tailored[f]!r} differs from the master profile")
+    if "headline" in tailored:
+        _check_headline(tailored["headline"], profile, claims)
     if "needs_confirmation" in tailored and tailored["needs_confirmation"] is not profile.needs_confirmation:
         claims.append("needs_confirmation differs from the master profile")
     for f in ("skills", "links"):

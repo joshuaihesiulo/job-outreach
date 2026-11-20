@@ -276,3 +276,38 @@ def test_claim_error_carries_the_claims(profile, conn):
     with pytest.raises(ClaimValidationError) as exc:
         tailor(conn, _row(), profile, transport=_ok(_with_skill(profile, "Kubernetes")))
     assert any("Kubernetes" in c for c in exc.value.claims)
+
+
+# --- constrained headline tailoring ---
+
+def test_headline_exact_match_passes(profile):
+    assert validate_claims({"headline": profile.headline}, profile) == []
+
+
+def test_headline_recombining_profile_words_passes(profile):
+    # words from the headline, skills and role titles, with a connective and punctuation
+    for h in ("ML Engineer & Python LLM", "Data Analyst and ML Engineer",
+              "LLM / SQL | AI engineer, Python"):
+        assert validate_claims({"headline": h}, profile) == [], h
+
+
+def test_headline_with_a_word_not_in_the_profile_is_rejected(profile):
+    claims = validate_claims({"headline": "Senior AI engineer"}, profile)
+    assert any("senior" in c for c in claims)
+
+
+def test_headline_adding_years_of_experience_is_rejected(profile):
+    claims = validate_claims({"headline": "AI engineer, 10 years"}, profile)
+    assert any("'10'" in c for c in claims) and any("years" in c for c in claims)
+    assert validate_claims({"headline": "AI engineer 5x"}, profile)
+    assert validate_claims({"headline": "AI engineer ١٠"}, profile)  # Arabic-Indic 10
+
+
+def test_headline_number_allowed_only_if_in_profile_skills(profile):
+    profile.skills.append("GPT-4")
+    assert validate_claims({"headline": "GPT-4 engineer"}, profile) == []
+    assert validate_claims({"headline": "GPT-5 engineer"}, profile)
+
+
+def test_headline_non_text_is_rejected(profile):
+    assert validate_claims({"headline": ["AI engineer"]}, profile)
