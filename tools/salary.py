@@ -9,9 +9,11 @@ Files: none.  State: none.
 Output: CLI prints the parsed range and the floor verdict.
 
 Rules:
-- Currency is required and never guessed: NGN (naira sign, "NGN", or a standalone "N" before a
-  digit) or USD ("$", "USD"). No marker, or both kinds present, -> None.
-- Period: hour/day/week/month/year words and abbreviations (pm, pa). Annualised figures are
+- Currency is required and never guessed: NGN (naira sign, "NGN", or a standalone "N") or USD
+  ("$", "USD"). Only numbers directly tied to a marker are pay (phones, dates, headcounts are
+  ignored; leading-zero and % figures rejected). No anchored amount, or both kinds -> None.
+- Period: hour/day/week/month/year words and abbreviations (mo, pm, pa) only when adjacent to the
+  amount (right after it with no digit or punctuation break, or right before it). Annualised figures are
   divided by 12. Assumptions: hourly = 40 h/week x 52 weeks / 12 (~173.3 h/month); daily = 5
   days/week x 52 / 12 (~21.7 days/month); weekly = 52 / 12.
 - No period stated: USD is annual (job-listing convention). NGN under 2,000,000 is monthly,
@@ -41,65 +43,89 @@ _PERIOD_TO_MONTHLY = {
     "month": 1.0,
     "year": 1 / 12,
 }
-# Order matters: first match wins (so "per hour" is not read as a month word, etc).
-_PERIOD_PATTERNS = [
-    ("hour", r"\b(?:hour|hours|hourly|hr|hrs)\b"),
-    ("day", r"\b(?:day|daily)\b"),
-    ("week", r"\b(?:week|weekly)\b"),
-    ("month", r"\b(?:month|monthly|pm|p\.m\.?)(?![a-z])"),
-    ("year", r"\b(?:annum|year|yearly|annual|annually|pa|p\.a\.?)(?![a-z])"),
+_PERIOD_PATTERNS = [  # ordered by tie-break priority: month wins a genuine tie (Nigerian convention)
+    ("month", r"(?<![a-z])(?:monthly|month|mo|mth|pm|p\.m\.?)(?![a-z])"),
+    ("year", r"(?<![a-z])(?:annually|annual|annum|yearly|year|pa|p\.a\.?)(?![a-z])"),
+    ("week", r"(?<![a-z])(?:weekly|week)(?![a-z])"),
+    ("day", r"(?<![a-z])(?:daily|day)(?![a-z])"),
+    ("hour", r"(?<![a-z])(?:hourly|hours|hour|hrs|hr)(?![a-z])"),
 ]
-_NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)([kKmM])?(?![A-Za-z])")
-_NGN = re.compile(r"₦|\bNGN\b|(?<![A-Za-z])N(?=\s*\d)")
-_NGN_WORD = re.compile(r"\bngn\b", re.IGNORECASE)
-_USD = re.compile(r"\$|\busd\b", re.IGNORECASE)
+# An amount only counts when tied to a currency marker (prefix "₦250,000", "USD 5k" or suffix
+# "250,000 NGN"); numbers elsewhere (phones, dates, headcounts) are never pay.
+_NUM = r"\d{1,3}(?: \d{3})+(?!\d)|\d+(?:,\d+)*(?:\.\d+)?"
+_AMT = rf"(?:{_NUM})\s*(?:[kKmM])?(?![A-Za-z\d])(?!\s*%)"
+_PRE = r"(?:(?:₦|(?<![A-Za-z])(?i:ngn|usd)|\$)\s*|(?<![A-Za-z])N(?=\d))"  # bare "N" must touch the digit
+_RANGE = r"\s*(?:-|–|—|(?<![A-Za-z])to(?![A-Za-z]))\s*"
+_PREFIXED = re.compile(
+    rf"(?P<cur>{_PRE})(?P<a>{_AMT})(?:{_RANGE}(?P<cur2>{_PRE})?(?P<b>{_AMT}))?"
+)
+_SUFFIXED = re.compile(
+    rf"(?<![\w,.])(?P<a>{_AMT})(?:{_RANGE}(?P<b>{_AMT}))?\s*(?P<cur>(?<![A-Za-z])(?i:ngn|usd)(?![A-Za-z]))"
+)
+_FIGURE = re.compile(rf"({_NUM})\s*([kKmM])?")
 
 
-def _to_number(raw: str, suffix: str | None) -> float:
+def _currency(marker: str) -> str:
+    return "USD" if marker.startswith("$") or marker.lower().startswith("usd") else "NGN"
+
+
+def _to_number(token: str) -> float | None:
+    m = _FIGURE.match(token.strip())
+    raw, suffix = m.group(1), m.group(2)
+    if raw.startswith("0") and not raw.startswith("0."):
+        return None  # leading zero: phone number or code, not pay
+    raw = raw.replace(" ", "")
     if "," in raw:
         head, _, tail = raw.rpartition(",")
         # "35,3k": a final comma group that is not exactly 3 digits is a decimal comma.
         raw = f"{head.replace(',', '')}.{tail}" if len(tail) != 3 and "." not in raw else raw.replace(",", "")
-    value = float(raw)
-    return value * {"k": 1_000, "m": 1_000_000}.get((suffix or "").lower(), 1)
+    return float(raw) * {"k": 1_000, "m": 1_000_000}.get((suffix or "").lower(), 1)
 
 
-def _period(text: str) -> str | None:
-    lowered = text.lower()
-    for name, pattern in _PERIOD_PATTERNS:
-        if re.search(pattern, lowered):
-            return name
-    return None
+def _period(text: str, start: int, end: int) -> str | None:
+    """Period token nearest the amount: after it (no digit/sentence break within 20 chars, so
+    "$2,000 per month" and "$20/hour" work) or directly before it ("Monthly: N250,000"). The
+    smaller gap wins; a genuine tie goes to the earlier _PERIOD_PATTERNS entry (month first)."""
+    after = re.match(r"[^\d.,;:\n]{0,20}", text[end:]).group(0).lower()
+    before = re.search(r"([a-z.]+)\s*[:\-]?\s*$", text[:start].lower())
+    cands = []  # (distance, priority, name)
+    for prio, (name, pat) in enumerate(_PERIOD_PATTERNS):
+        for m in re.finditer(pat, after):
+            cands.append((m.start(), prio, name))
+        if before and re.fullmatch(pat, before.group(1)):
+            cands.append((len(text[:start]) - before.end(1), prio, name))
+    return min(cands)[2] if cands else None
 
 
 def parse(text: str | None, usd_ngn_rate: float) -> tuple[int, int] | None:
     """Return (min, max) NGN per month, or None when absent, unparseable or currency-less."""
     if not text:
         return None
-    is_ngn = bool(_NGN.search(text) or _NGN_WORD.search(text))
-    is_usd = bool(_USD.search(text))
-    if is_ngn == is_usd:  # neither marker, or conflicting markers: never guess
+    matches = sorted(list(_PREFIXED.finditer(text)) + list(_SUFFIXED.finditer(text)),
+                     key=lambda m: m.start())
+    currencies = {_currency(m.group("cur")) for m in matches}
+    currencies |= {_currency(m.groupdict()["cur2"]) for m in matches if m.groupdict().get("cur2")}
+    if len(currencies) != 1:  # no anchored amount, or conflicting currencies: never guess
         return None
-    figures = [_to_number(m.group(1), m.group(2)) for m in _NUMBER.finditer(text)][:2]
-    figures = [f for f in figures if f > 0]
-    if not figures:
+    m = matches[0]
+    figures = [_to_number(m.group(g)) for g in ("a", "b") if m.group(g)]
+    if not figures or None in figures or min(figures) <= 0:
         return None
-    rate = usd_ngn_rate if is_usd else 1.0
-    ngn = sorted(f * rate for f in figures)
-    period = _period(text)
+    is_usd = currencies == {"USD"}
+    ngn = sorted(f * (usd_ngn_rate if is_usd else 1.0) for f in figures)
+    period = _period(text, m.start(), m.end())
     if period is None:
         # USD: a bare dollar figure means per year. NGN: 2M threshold (naira are quoted monthly).
         period = "year" if is_usd or ngn[-1] >= ANNUAL_THRESHOLD_NGN else "month"
     factor = _PERIOD_TO_MONTHLY[period]
-    low, high = (round(v * factor) for v in (ngn[0], ngn[-1]))
-    return low, high
+    return round(ngn[0] * factor), round(ngn[-1] * factor)
 
 
 def meets_floor(parsed: tuple[int, int] | None, floor_ngn_monthly: int) -> str:
     """'pass' if the top of the range reaches the floor, 'fail' if not, 'unknown' if no salary."""
     if parsed is None:
         return "unknown"
-    return "pass" if parsed[1] >= floor_ngn_monthly else "fail"
+    return "pass" if max(parsed) >= floor_ngn_monthly else "fail"
 
 
 def main() -> None:
