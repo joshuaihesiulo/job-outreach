@@ -6,6 +6,9 @@ Usage:  from tools import llm
           -> {"ok": True, "text": str, "data": dict | None}
           or {"ok": False, "error": str, "retryable": bool}     (never raises on a provider failure)
         python tools/llm.py [task ...]               prints the routing table (no network call)
+        python tools/llm.py --verify [task ...]      LIVE check: one trivial prompt per route with
+          the real .env key, PASS/FAIL table, exit 1 if any route fails. Run it after editing a
+          model id in config/model_routing.json. Tests only use it with an injected transport.
 
 .env variables: GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY (ANTHROPIC_API_KEY only if a
         task is ever routed to the paid "anthropic" provider). A missing or blank key for the
@@ -53,6 +56,7 @@ MAX_RETRIES = 2
 BACKOFF_SECONDS = (2, 6)  # wait before retry 1 and retry 2
 ERROR_MAX_CHARS = 300
 MAX_OUTPUT_TOKENS = 4096
+VERIFY_PROMPT = "Reply with the single word: ok"
 # Injectable so tests need not really wait.
 _sleep = time.sleep
 
@@ -71,10 +75,14 @@ Transport = Callable[[str, dict, dict, float], tuple[int, dict]]
 
 
 def route(task: str) -> dict:
-    """The {"provider", "model"} configured for `task`; KeyError if the task is unknown."""
+    """The route for `task`: provider, model, and the ADVISORY daily_request_budget and rpm
+    (None if unset; third-party figures, not provider docs). KeyError if the task is unknown."""
     table = json.loads(ROUTING.read_text(encoding="utf-8"))
+    if task.startswith("_"):  # "_comment" and similar keys are not tasks
+        raise KeyError(task)
     entry = table[task]
-    return {"provider": entry["provider"], "model": entry["model"]}
+    return {"provider": entry["provider"], "model": entry["model"],
+            "daily_request_budget": entry.get("daily_request_budget"), "rpm": entry.get("rpm")}
 
 
 def is_free(provider: str, model: str) -> bool:
@@ -223,16 +231,61 @@ def complete(conn, task: str, prompt: str, *, json_schema: dict | None = None,
     return result
 
 
-def main() -> int:
+def _task_names() -> list[str]:
+    return [t for t in json.loads(ROUTING.read_text(encoding="utf-8")) if not t.startswith("_")]
+
+
+def verify_routing(tasks: list[str] | None = None, transport: Transport | None = None) -> list[dict]:
+    """Send one trivial prompt down each route (no retries, nothing written to the database).
+
+    Returns one dict per task: task, provider, model, ok, detail (the error incl. HTTP status,
+    or the reply), prompt_tokens, completion_tokens. Makes live calls unless `transport` is given.
+    """
+    results = []
+    for task in tasks or _task_names():
+        r = route(task)
+        text, p_tok, c_tok, err = _attempt(r["provider"], r["model"], VERIFY_PROMPT, False,
+                                           transport or _default_transport)
+        detail = err[0] if err else (" ".join(text.split())[:60] or "(empty reply)")
+        results.append({"task": task, "provider": r["provider"], "model": r["model"],
+                        "ok": err is None, "detail": _scrub(detail),
+                        "prompt_tokens": p_tok, "completion_tokens": c_tok})
+    return results
+
+
+def format_verify(results: list[dict]) -> str:
+    def tok(v):
+        return "-" if v is None else str(v)
+    lines = [f"{'TASK':<16}{'PROVIDER':<12}{'MODEL':<26}{'RESULT':<8}{'TOKENS(in/out)':<16}DETAIL"]
+    for r in results:
+        tokens = f"{tok(r['prompt_tokens'])}/{tok(r['completion_tokens'])}"
+        lines.append(f"{r['task']:<16}{r['provider']:<12}{r['model']:<26}"
+                     f"{'PASS' if r['ok'] else 'FAIL':<8}{tokens:<16}{r['detail']}")
+    passed = sum(r["ok"] for r in results)
+    lines.append(f"{passed}/{len(results)} routes passed")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None, transport: Transport | None = None) -> int:
     import argparse
-    ap = argparse.ArgumentParser(description="Show the model routing table (makes no network call).")
-    ap.add_argument("task", nargs="*", help="tasks to show (default: all)")
-    args = ap.parse_args()
-    table = json.loads(ROUTING.read_text(encoding="utf-8"))
-    for task in args.task or table:
+    ap = argparse.ArgumentParser(description="Show the model routing table, or --verify it live.")
+    ap.add_argument("task", nargs="*", help="tasks to show/verify (default: all)")
+    ap.add_argument("--verify", action="store_true",
+                    help="LIVE: call each route once with the .env key; exit 1 if any fails")
+    args = ap.parse_args(argv)
+    tasks = args.task or _task_names()
+    unknown = [t for t in tasks if t not in _task_names()]
+    if unknown:
+        ap.error(f"unknown task(s): {', '.join(unknown)}")
+    if args.verify:
+        results = verify_routing(tasks, transport)
+        print(format_verify(results))
+        return 0 if all(r["ok"] for r in results) else 1
+    for task in tasks:
         r = route(task)
         print(f"{task}: {r['provider']}/{r['model']} "
-              f"({'free' if is_free(r['provider'], r['model']) else 'PAID'})")
+              f"({'free' if is_free(r['provider'], r['model']) else 'PAID'}), "
+              f"budget {r['daily_request_budget']}/day, {r['rpm']} rpm")
     return 0
 
 

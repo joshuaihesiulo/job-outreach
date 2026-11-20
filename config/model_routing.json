@@ -1,6 +1,7 @@
 {
-  "extract_contact": {"provider": "groq", "model": "llama-3.1-8b-instant"},
-  "score_job": {"provider": "gemini", "model": "gemini-3.8-flash"},
-  "tailor_cv": {"provider": "gemini", "model": "gemini-3.8-flash"},
-  "draft_email": {"provider": "gemini", "model": "gemini-3.8-flash"}
+  "_comment": "daily_request_budget and rpm are ADVISORY figures from third-party reports, not provider docs; edit freely. Tasks on the same provider model share that model's quota, so their budgets should sum below its cap. After editing a model id, run: python tools/llm.py --verify",
+  "extract_contact": {"provider": "groq", "model": "openai/gpt-oss-20b", "daily_request_budget": 40, "rpm": 5},
+  "score_job": {"provider": "groq", "model": "openai/gpt-oss-20b", "daily_request_budget": 40, "rpm": 5},
+  "tailor_cv": {"provider": "gemini", "model": "gemini-3.8-flash", "daily_request_budget": 10, "rpm": 4},
+  "draft_email": {"provider": "gemini", "model": "gemini-3.8-flash", "daily_request_budget": 10, "rpm": 4}
 }
