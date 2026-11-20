@@ -103,6 +103,24 @@ def test_no_period_defaults(text, expected):
     ("₦50,000 weekly, 40 hours",                   (216_667, 216_667)),
     ("Lagos 2026-11-01 ₦150,000 daily, apply monthly", (3_250_000, 3_250_000)),
     ("$2,000 per month, 5 days a week",            (3_200_000, 3_200_000)),
+    # unanchored range partner must be larger and not a count of time units
+    ("₦120,000 - 40 hours/week",                   (120_000, 120_000)),
+    ("₦150,000 - 8 hours daily",                   (150_000, 150_000)),
+    ("₦100,000 - 5 days a week monthly",           (100_000, 100_000)),
+    ("₦80,000 - 5 days weekly",                    (80_000, 80_000)),
+    ("₦250,000 - 400,000",                         (250_000, 400_000)),
+    ("₦200,000 - 300,000/month",                   (200_000, 300_000)),
+    ("$14 - 20/hour",                              (3_882_667, 5_546_667)),
+    # dotted abbreviations
+    ("₦1,500,000 p.a.",                            (125_000, 125_000)),
+    ("₦1,800,000 P.A.",                            (150_000, 150_000)),
+    ("₦100,000 p.m.",                              (100_000, 100_000)),
+    # several anchored amounts: the one with an adjacent period is the salary
+    ("Signing bonus ₦500,000. Salary ₦100,000 monthly",        (100_000, 100_000)),
+    ("Budget ₦1,000,000 for tools. Pay ₦100,000 per month",    (100_000, 100_000)),
+    ("Registration fee ₦5,000. Salary ₦250,000 monthly",       (250_000, 250_000)),
+    ("Bonus ₦500,000 or ₦150,000 monthly or ₦120,000 monthly", (120_000, 120_000)),
+    ("Bonus ₦500,000 and ₦300,000",                            (300_000, 300_000)),
 ])
 def test_amounts_anchored_and_period_adjacent(text, expected):
     assert parse(text, usd_ngn_rate=1600) == expected

@@ -44,8 +44,8 @@ _PERIOD_TO_MONTHLY = {
     "year": 1 / 12,
 }
 _PERIOD_PATTERNS = [  # ordered by tie-break priority: month wins a genuine tie (Nigerian convention)
-    ("month", r"(?<![a-z])(?:monthly|month|mo|mth|pm|p\.m\.?)(?![a-z])"),
-    ("year", r"(?<![a-z])(?:annually|annual|annum|yearly|year|pa|p\.a\.?)(?![a-z])"),
+    ("month", r"(?<![a-z])(?:monthly|month|mo|mth|pm)(?![a-z])"),
+    ("year", r"(?<![a-z])(?:annually|annual|annum|yearly|year|pa)(?![a-z])"),
     ("week", r"(?<![a-z])(?:weekly|week)(?![a-z])"),
     ("day", r"(?<![a-z])(?:daily|day)(?![a-z])"),
     ("hour", r"(?<![a-z])(?:hourly|hours|hour|hrs|hr)(?![a-z])"),
@@ -97,28 +97,58 @@ def _period(text: str, start: int, end: int) -> str | None:
     return min(cands)[2] if cands else None
 
 
-def parse(text: str | None, usd_ngn_rate: float) -> tuple[int, int] | None:
-    """Return (min, max) NGN per month, or None when absent, unparseable or currency-less."""
-    if not text:
+_UNIT_AFTER = re.compile(r"\s+(?:hours?|hrs?|days?|weeks?|months?|years?)(?![A-Za-z])", re.I)
+_DOTTED = re.compile(r"(?<![A-Za-z])p\.([am])(?![A-Za-z])\.?", re.I)
+
+
+def _partner_ok(m: re.Match, a: float, b: float, text: str) -> bool:
+    """An unanchored range partner ("- 40 hours/week") must exceed the first amount and not be a
+    count of time units. A currency-anchored or k/m-suffixed partner is accepted outright."""
+    cur2 = m.groupdict().get("cur2")
+    if cur2 or m.groupdict().get("cur") and m.re is _SUFFIXED or m.group("b").rstrip()[-1:] in "kKmM":
+        return True
+    return b > a and not _UNIT_AFTER.match(text, m.end("b"))
+
+
+def _evaluate(m: re.Match, text: str, is_usd: bool, rate: float):
+    """-> (has_explicit_period, (min, max) NGN/month) for one anchored amount, or None if invalid."""
+    figures = [_to_number(m.group("a"))]
+    end = m.end("a")
+    if m.group("b"):
+        b = _to_number(m.group("b"))
+        if b is not None and figures[0] is not None and _partner_ok(m, figures[0], b, text):
+            figures.append(b)
+            end = m.end()
+    if None in figures or min(figures) <= 0:
         return None
-    matches = sorted(list(_PREFIXED.finditer(text)) + list(_SUFFIXED.finditer(text)),
-                     key=lambda m: m.start())
-    currencies = {_currency(m.group("cur")) for m in matches}
-    currencies |= {_currency(m.groupdict()["cur2"]) for m in matches if m.groupdict().get("cur2")}
-    if len(currencies) != 1:  # no anchored amount, or conflicting currencies: never guess
-        return None
-    m = matches[0]
-    figures = [_to_number(m.group(g)) for g in ("a", "b") if m.group(g)]
-    if not figures or None in figures or min(figures) <= 0:
-        return None
-    is_usd = currencies == {"USD"}
-    ngn = sorted(f * (usd_ngn_rate if is_usd else 1.0) for f in figures)
-    period = _period(text, m.start(), m.end())
+    ngn = sorted(f * (rate if is_usd else 1.0) for f in figures)
+    period = _period(text, m.start(), end)
+    explicit = period is not None
     if period is None:
         # USD: a bare dollar figure means per year. NGN: 2M threshold (naira are quoted monthly).
         period = "year" if is_usd or ngn[-1] >= ANNUAL_THRESHOLD_NGN else "month"
     factor = _PERIOD_TO_MONTHLY[period]
-    return round(ngn[0] * factor), round(ngn[-1] * factor)
+    return explicit, (round(ngn[0] * factor), round(ngn[-1] * factor))
+
+
+def parse(text: str | None, usd_ngn_rate: float) -> tuple[int, int] | None:
+    """Return (min, max) NGN per month, or None when absent, unparseable or currency-less.
+
+    With several anchored amounts (fees, bonuses, budgets), the one with an adjacent period word
+    is the salary; if none or several have one, the lowest (conservative) wins."""
+    if not text:
+        return None
+    text = _DOTTED.sub(lambda m: "p" + m.group(1).lower(), text)  # p.a. -> pa, p.m. -> pm
+    matches = list(_PREFIXED.finditer(text)) + list(_SUFFIXED.finditer(text))
+    currencies = {_currency(m.group("cur")) for m in matches}
+    currencies |= {_currency(m.groupdict()["cur2"]) for m in matches if m.groupdict().get("cur2")}
+    if len(currencies) != 1:  # no anchored amount, or conflicting currencies: never guess
+        return None
+    results = [r for m in matches if (r := _evaluate(m, text, currencies == {"USD"}, usd_ngn_rate))]
+    if not results:
+        return None
+    explicit = [r for r in results if r[0]] or results
+    return min(explicit, key=lambda r: r[1][::-1])[1]
 
 
 def meets_floor(parsed: tuple[int, int] | None, floor_ngn_monthly: int) -> str:
