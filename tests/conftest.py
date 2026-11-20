@@ -1,6 +1,6 @@
 import pytest
 
-from tools import db
+from tools import db, llm
 
 
 @pytest.fixture(autouse=True)
@@ -20,3 +20,12 @@ def _close_db_connections(monkeypatch):
     yield
     for conn in opened:
         conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_live_llm_calls(monkeypatch):
+    """Every test module inherits this: the default LLM transport raises, so no test can make a
+    real provider call. Tests must inject a transport."""
+    def no_live_calls(*args, **kwargs):
+        raise RuntimeError("test tried to make a live provider call; inject a transport")
+    monkeypatch.setattr(llm, "_default_transport", no_live_calls)

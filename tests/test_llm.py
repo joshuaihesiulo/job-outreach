@@ -17,10 +17,6 @@ def _env(monkeypatch):
         monkeypatch.setenv(name, SECRET)
     monkeypatch.setattr(llm, "_sleep", lambda s: None)
 
-    def no_live_calls(*args, **kwargs):
-        raise RuntimeError("test tried to make a live provider call; inject a transport")
-    monkeypatch.setattr(llm, "_default_transport", no_live_calls)
-
 
 def _fresh_db(tmp_path):
     conn = db.connect(tmp_path / "t.db")

@@ -14,10 +14,6 @@ def _offline(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test-key-not-real")
     monkeypatch.setattr(llm, "_sleep", lambda s: None)
 
-    def no_live_calls(*args, **kwargs):
-        raise RuntimeError("test tried to make a live provider call; inject a transport")
-    monkeypatch.setattr(llm, "_default_transport", no_live_calls)
-
 
 @pytest.fixture
 def client():
