@@ -91,7 +91,10 @@ def test_naira_sign_and_accents_survive_a_round_trip(tmp_path, profile):
 
 
 def test_placeholder_profile_renders_without_empty_section_headings(tmp_path):
-    p = MasterProfile.load(ROOT / "profiles" / "joshua.json")
+    p = MasterProfile(
+        name="Joshua Ihesiulo", email="j@example.com", phone="TODO", headline="TODO", summary="TODO",
+        roles=[{"employer": "TODO", "title": "TODO", "start": "TODO", "end": "TODO", "bullets": ["TODO"]}],
+        projects=[], skills=[], education=[], links=[], needs_confirmation=True)
     text = _pdf_text(render(asdict(p), tmp_path / "cv.pdf"))
     assert p.name in text and "Experience" in text
     for heading in ("Projects", "Skills", "Education", "Links"):

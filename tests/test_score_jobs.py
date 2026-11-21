@@ -106,6 +106,12 @@ def test_prefilter_ranks_title_matches_above_unrelated_roles(client):
     assert out[0]["title"] == "AI Engineer"
 
 
+def test_prefilter_keeps_emailable_jobs_ahead_of_digest_only_ones(client):
+    rows = [_row(id=1, title="AI Engineer", status="digest_only"),
+            _row(id=2, title="Chef", body="cook", status="email_eligible")]
+    assert [r["id"] for r in prefilter(rows, client, cap=1)] == [2]
+
+
 def test_prefilter_is_stable_for_ties(client):
     rows = [_row(id=i, title="Chef", body="cook") for i in range(5)]
     assert [r["id"] for r in prefilter(rows, client, cap=5)] == [0, 1, 2, 3, 4]

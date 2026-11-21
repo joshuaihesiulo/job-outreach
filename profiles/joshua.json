@@ -1,22 +1,60 @@
 {
   "needs_confirmation": true,
-  "_note": "PLACEHOLDER FILE. Replace every TODO with confirmed facts, then set needs_confirmation to false. Never invent employers, dates or metrics.",
+  "_note": "Filled from Joshua_Ihesiulo_Resume.pdf (the newer of the two CVs in Documents). Only Joshua may set needs_confirmation to false, after checking every line against the real CV. Never invent employers, dates or metrics.",
   "name": "Joshua Ihesiulo",
   "email": "joshuaihesiulo@gmail.com",
-  "phone": "TODO: confirm with Joshua",
-  "headline": "TODO: confirm with Joshua",
-  "summary": "TODO: confirm with Joshua",
+  "phone": "+234 814 228 8083",
+  "headline": "Frontend Engineer, AI Engineer, Automation Engineer",
+  "summary": "Rapid-learning Frontend Engineer, AI Engineer and Automation specialist who combines modern web development with AI model integration and low-code automation. Experienced in building responsive web applications and AI-powered products, managing global state, integrating REST and AI APIs, designing AI-driven automation pipelines, and leading cross-functional teams from concept to MVP. Currently teaching automation while building production-minded AI products.",
   "roles": [
     {
-      "employer": "TODO: confirm with Joshua",
-      "title": "TODO: confirm with Joshua",
-      "start": "TODO: confirm with Joshua",
-      "end": "TODO: confirm with Joshua",
-      "bullets": ["TODO: confirm with Joshua"]
+      "employer": "Independent",
+      "title": "Automation Instructor",
+      "start": "Oct 2026",
+      "end": "Present",
+      "bullets": [
+        "Teach low-code workflow automation, using n8n, Zapier and Make.com, from fundamentals to working automations.",
+        "Train learners to design AI-driven automation pipelines, including lead triage and routing, automated GitHub code-quality auditing, and AI-powered job matching."
+      ]
+    },
+    {
+      "employer": "Rad5 Tech Hub",
+      "title": "Frontend Engineering Intern",
+      "start": "Jan 2026",
+      "end": "Present",
+      "bullets": [
+        "Work within the Frontend Engineering team, applying modern React application architecture and AI tool integration to real-world MVPs.",
+        "Collaborate cross-functionally with designers, data analysts, and marketers to move projects from concept to working MVP."
+      ]
     }
   ],
-  "projects": [],
-  "skills": [],
-  "education": [],
-  "links": []
+  "projects": [
+    {
+      "name": "AI Automation Pipelines",
+      "description": "Built automation workflows using n8n, Zapier and Make.com, with AI steps for decision-making and parsing: AI-driven lead triage and routing, automated GitHub code-quality auditing, and a remote job matching engine using AI parsing. Reusable pipelines that reduce manual effort, and teaching material for my automation students.",
+      "stack": ["n8n", "Zapier", "Make.com"]
+    },
+    {
+      "name": "NaijaCounts - AI-Powered Nigerian Food Calorie Counter (MVP)",
+      "description": "Lead Software Developer. Founded and led development of an MVP using React, Zustand, Tailwind CSS and Vite, integrating Google Gemini for AI dish recognition with multi-model fallback for reliability. Users photograph a dish and instantly receive an AI-generated calorie and nutrition breakdown.",
+      "stack": ["React", "Zustand", "Tailwind CSS", "Vite", "Google Gemini"]
+    },
+    {
+      "name": "Savvy Trades - Forex Trading Journal App",
+      "description": "Lead Software Developer. Building a trading journal app that records and organizes trades for performance analysis; in active development.",
+      "stack": []
+    }
+  ],
+  "skills": [
+    "JavaScript (ES6+)", "Python", "HTML5", "React.js", "Tailwind CSS", "Zustand", "Vite", "LangChain",
+    "CrewAI", "n8n", "Zapier", "Make.com", "Git", "GitHub", "Claude Code AI", "Vercel", "Firebase"
+  ],
+  "education": [
+    {"degree": "Frontend Engineering Program", "school": "Rad5 Tech Hub", "year": "Expected July 2026"},
+    {"degree": "AI Engineering & Python for AI", "school": "Coursera / RAD5 Tech Hub x WeCreateTech TECHCERT Program", "year": "2026"},
+    {"degree": "Google AI Essentials Specialization", "school": "Coursera", "year": ""},
+    {"degree": "Claude Code AI Coursework (Advanced Technical AI Certification)", "school": "", "year": "May 2026"},
+    {"degree": "West African Senior School Certificate (WASSCE)", "school": "", "year": "May 2025"}
+  ],
+  "links": ["https://github.com/joshuaihesiulo", "https://linkedin.com/in/ihesiulo-joshua-1835942a1"]
 }

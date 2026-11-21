@@ -372,7 +372,10 @@ def test_duplicate_skills_and_bullets_are_rejected(profile):
 
 
 def test_placeholder_profile_empty_lists_are_not_demanded():
-    p = MasterProfile.load(Path(__file__).resolve().parent.parent / "profiles" / "joshua.json")
+    p = MasterProfile(
+        name="Joshua Ihesiulo", email="j@example.com", phone="TODO", headline="TODO", summary="TODO",
+        roles=[{"employer": "TODO", "title": "TODO", "start": "TODO", "end": "TODO", "bullets": ["TODO"]}],
+        projects=[], skills=[], education=[], links=[], needs_confirmation=True)
     assert p.skills == [] and validate_claims(_cv(p), p) == []
 
 
