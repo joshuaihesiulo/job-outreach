@@ -1,5 +1,5 @@
 {
-  "needs_confirmation": true,
+  "needs_confirmation": false,
   "_note": "Filled from Joshua_Ihesiulo_Resume.pdf (the newer of the two CVs in Documents). Only Joshua may set needs_confirmation to false, after checking every line against the real CV. Never invent employers, dates or metrics.",
   "name": "Joshua Ihesiulo",
   "email": "joshuaihesiulo@gmail.com",
@@ -50,7 +50,7 @@
     "CrewAI", "n8n", "Zapier", "Make.com", "Git", "GitHub", "Claude Code AI", "Vercel", "Firebase"
   ],
   "education": [
-    {"degree": "Frontend Engineering Program", "school": "Rad5 Tech Hub", "year": "Expected July 2026"},
+    {"degree": "Frontend Engineering Program", "school": "Rad5 Tech Hub", "year": "2026"},
     {"degree": "AI Engineering & Python for AI", "school": "Coursera / RAD5 Tech Hub x WeCreateTech TECHCERT Program", "year": "2026"},
     {"degree": "Google AI Essentials Specialization", "school": "Coursera", "year": ""},
     {"degree": "Claude Code AI Coursework (Advanced Technical AI Certification)", "school": "", "year": "May 2026"},

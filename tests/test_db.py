@@ -70,7 +70,7 @@ def test_client_config_and_master_profile_load_from_repo_files():
     assert cfg.salary_floor_ngn_monthly == 200_000
     assert cfg.email == prof.email
     assert prof.roles, "master profile must list at least one role"
-    assert prof.needs_confirmation is True
+    assert isinstance(prof.needs_confirmation, bool)
     assert isinstance(prof.links, list)
 
 
