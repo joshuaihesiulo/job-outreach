@@ -9,9 +9,19 @@ never send anything the client has not had the chance to stop.
    Check the model ids work: `python tools/llm.py --verify`
 3. Fill in `profiles/<client>.json` with **confirmed** facts only (no invented employers, dates or metrics),
    then set `needs_confirmation` to `false`. Fill in `skills` in `clients/<client>.json`.
-4. Gmail: in Google Cloud create an OAuth *Desktop* client, save it as `credentials.json` in the project root,
-   then run `python tools/send_queued.py --auth` once. Only the `gmail.send` scope is requested.
-5. `config/telegram_channels.json` and `config/employers.json` list the sources; edit to taste.
+4. Gmail (chosen route: Composio, "option A"): the pipeline never talks to Gmail. Gmail is connected in Composio
+   (alias `joshua-outreach`); a Claude session sends due rows with the procedure in "Sending" below.
+   `tools/send_queued.py` (direct Google OAuth, `credentials.json`/`token.json`) remains as an alternative
+   but is not used.
+5. Cloud database (Supabase, optional but chosen): keeps all pipeline state off this machine.
+   In Supabase: New project -> Connect -> "Session pooler" URI (IPv4-safe). Put it in `.env` as
+   `SUPABASE_DB_URL=postgresql://postgres.<ref>:<db-password>@<host>:5432/postgres` (the database
+   password, NOT the publishable/anon key). Keep `DB_PATH=data/jobs.db`.
+   Copy existing data once: `python tools/migrate_to_supabase.py` (all-or-nothing; prints row counts on
+   both sides; `--check` only compares). After that every tool's default database is Supabase; the local
+   `data/jobs.db` is untouched and can be deleted once the counts match. Free tier: 500 MB (data is ~50 MB).
+   Generated CV PDFs (`out/cvs/`) stay local; they are small and can be deleted after sending.
+6. `config/telegram_channels.json` and `config/employers.json` list the sources; edit to taste.
 
 ## Each run
 ```
@@ -25,6 +35,20 @@ Re-running is safe: every stage records its progress in `data/jobs.db`.
 ## Review (your safety net)
 Queued emails wait `review_window_hours` (3) before they can go. Inside that window:
 `python tools/review.py --client joshua` lists them; `--approve ID` releases one now, `--reject ID` means it is never sent.
+
+## Sending (Claude session via Composio)
+Run the pipeline with `--no-send`, review the drafts, then ask a Claude session to send. It must use
+`tools/outbox_send.py` (invariants: needs_confirmation, review window, daily cap per UTC day, re-check, at-most-once):
+1. `python tools/outbox_send.py list --client joshua` -> due rows. Empty or `refused`: stop.
+2. Per row, in order: `claim --client joshua --id N`. Only a row `claim` returned may be sent.
+3. Send with Composio `GMAIL_SEND_EMAIL` (account `joshua-outreach`), CV attached. The tool takes the
+   attachment as an uploaded file (`name`, `mimetype`, `s3key`), not a local path, so the CV PDF must be
+   uploaded to Composio first. Verify this once with a message to the client's own address before the first
+   real send.
+4. `mark --client joshua --id N --result sent` on success; `--result failed --error ...` when the tool reported
+   a definite error; `--result unconfirmed --error ...` when the outcome is unknown (never retried).
+A row left `sending` means the session died between claim and mark: check Gmail Sent, never resend blindly.
+Nothing is sent to employers until the user has reviewed the first queued drafts.
 
 ## Exit codes
 0 fine, 1 a stage errored (see log), 2 Gmail needs `python tools/send_queued.py --auth`.

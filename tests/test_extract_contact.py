@@ -41,6 +41,23 @@ def test_address_with_no_mx_record_is_rejected():
                   "acme.ng", resolver=_mx_missing) == "rejected"
 
 
+@pytest.mark.parametrize("address", [
+    "candidate_accessibility@acme.com", "accommodations-ext@acme.com",
+    "hiringaccommodation@acme.com", "reasonableaccommodations@acme.com",
+    "belonging@acme.com", "security@acme.com", "privacy@acme.com", "no-reply@acme.com",
+])
+def test_non_application_mailbox_is_rejected_even_verbatim(address):
+    body = f"Apply now. If you need an accommodation during the process, email {address}."
+    assert verify(address, body, "acme.com", resolver=_mx_ok) == "rejected"
+
+
+def test_choose_address_skips_non_application_mailboxes():
+    body = ("To apply send your CV to careers@acme.com. "
+            "For accommodations apply via accommodations-ext@acme.com.")
+    assert choose_address(body, "acme.com") == "careers@acme.com"
+    assert choose_address("Apply? Email accommodations-ext@acme.com", "acme.com") is None
+
+
 def test_domain_match_verifies_when_not_verbatim_in_body():
     assert verify("talent@acme.ng", "Apply on our careers page.",
                   "acme.ng", resolver=_mx_ok) == "verified"
@@ -65,7 +82,7 @@ def test_tie_on_intent_broken_by_employer_domain_then_order():
     assert choose_address("Reach a@other.com or b@acme.ng or c@acme.ng", "acme.ng") == "b@acme.ng"
     # nearest keyword outranks the domain match
     assert choose_address("Send CV to a@other.com or b@acme.ng", "acme.ng") == "a@other.com"
-    assert choose_address("press@x.com and jobs@y.com", None) == "press@x.com"
+    assert choose_address("anna@x.com and jobs@y.com", None) == "anna@x.com"
 
 
 def test_keyword_beyond_120_chars_does_not_count():

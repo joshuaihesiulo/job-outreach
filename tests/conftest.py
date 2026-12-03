@@ -29,3 +29,9 @@ def _no_live_llm_calls(monkeypatch):
     def no_live_calls(*args, **kwargs):
         raise RuntimeError("test tried to make a live provider call; inject a transport")
     monkeypatch.setattr(llm, "_default_transport", no_live_calls)
+
+
+@pytest.fixture(autouse=True)
+def _no_cloud_db(monkeypatch):
+    """.env may hold SUPABASE_DB_URL (llm.py loads .env on import); no test may reach Supabase."""
+    monkeypatch.delenv("SUPABASE_DB_URL", raising=False)

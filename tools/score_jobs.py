@@ -38,6 +38,7 @@ if str(ROOT) not in sys.path:  # allow `python tools/score_jobs.py`
     sys.path.insert(0, str(ROOT))
 
 from tools import db, llm  # noqa: E402
+from tools.analyze_jd import analyze  # noqa: E402
 from tools.models import ClientConfig, MasterProfile  # noqa: E402
 
 log = logging.getLogger("score_jobs")
@@ -64,9 +65,13 @@ SCHEMA = {
 }
 
 
-def prefilter(jobs: list[dict], client: ClientConfig, cap: int) -> list[dict]:
+def prefilter(jobs: list[dict], client: ClientConfig, cap: int,
+              profile: MasterProfile | None = None) -> list[dict]:
     """At most `cap` jobs: email_eligible ones first (only they can ever be emailed, so they must not
-    be crowded out of a small daily quota), then best keyword overlap; ties keep their input order."""
+    be crowded out of a small daily quota), then best keyword overlap. With a `profile`, the
+    deterministic JD analysis (tools/analyze_jd.py) breaks overlap ties by required/preferred skill
+    match and sends dealbreaker postings (clearance, far-too-senior) to the back so they do not
+    spend LLM quota. Ties keep their input order."""
     # Titles contribute their words ("AI Engineer" -> ai, engineer); skills match as phrases.
     words = {w for t in client.titles for w in re.findall(r"\w+", t.lower()) if w not in _STOPWORDS}
     phrases = {s.lower().strip() for s in client.skills if s.strip()}
@@ -76,7 +81,17 @@ def prefilter(jobs: list[dict], client: ClientConfig, cap: int) -> list[dict]:
         title, body = (job.get("title") or "").lower(), (job.get("body") or "").lower()
         return sum(TITLE_WEIGHT * bool(p.search(title)) + bool(p.search(body)) for p in patterns)
 
-    return sorted(jobs, key=lambda j: (j.get("status") == "digest_only", -overlap(j)))[:max(cap, 0)]
+    def fit(job: dict) -> tuple[bool, int]:
+        if profile is None:
+            return False, 0
+        a = analyze(job, client, profile)
+        return bool(a.dealbreakers), -a.match
+
+    def key(j: dict):
+        blocked, neg_match = fit(j)
+        return (j.get("status") == "digest_only", blocked, -overlap(j), neg_match)
+
+    return sorted(jobs, key=key)[:max(cap, 0)]
 
 
 def _requests_remaining(conn) -> int | None:
@@ -215,7 +230,7 @@ def run(conn, client: ClientConfig, profile: MasterProfile, cap: int | None = No
         " GROUP BY job_id HAVING COUNT(*) >= ?) ORDER BY id",
         (*SCORABLE_STATUSES, client.name, MAX_SCORE_ATTEMPTS))]
     cap = effective_cap(conn) if cap is None else cap
-    chosen = prefilter(candidates, client, cap)
+    chosen = prefilter(candidates, client, cap, profile)
     if candidates and not chosen:
         log.warning("score_job request budget is spent; %d job(s) wait for the next run",
                     len(candidates))

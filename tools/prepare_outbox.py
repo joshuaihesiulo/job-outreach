@@ -45,17 +45,19 @@ OUT_DIR = ROOT / "out" / "cvs"
 
 def candidates(conn, client: ClientConfig, min_score: int) -> list[dict]:
     """Jobs ready to prepare, best score first. Each dict is the job row plus score, rationale, address."""
+    # Postgres cannot filter on a SELECT alias, so `address` is filtered in an outer query.
     rows = conn.execute(
-        "SELECT j.*, s.score AS score, s.rationale AS rationale, "
+        "SELECT * FROM ("
+        " SELECT j.*, s.score AS score, s.rationale AS rationale, "
         "  (SELECT c.address FROM contacts c WHERE c.job_id = j.id AND c.confidence = 'verified' "
         "   ORDER BY c.id DESC LIMIT 1) AS address "
-        "FROM jobs j JOIN job_scores s ON s.id = ("
+        " FROM jobs j JOIN job_scores s ON s.id = ("
         "  SELECT MAX(id) FROM job_scores WHERE job_id = j.id AND client = ? AND score IS NOT NULL) "
-        "WHERE j.status = 'scored' AND j.reachability = 'email_eligible' AND s.score >= ? "
-        "  AND address IS NOT NULL "
+        " WHERE j.status = 'scored' AND j.reachability = 'email_eligible' AND s.score >= ? "
         "  AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.job_id = j.id AND o.client = ? "
-        "                  AND o.status != 'rejected') "
-        "ORDER BY s.score DESC, j.id", (client.name, min_score, client.name)).fetchall()
+        "                  AND o.status != 'rejected')"
+        ") q WHERE address IS NOT NULL "
+        "ORDER BY score DESC, id", (client.name, min_score, client.name)).fetchall()
     return [dict(r) for r in rows]
 
 

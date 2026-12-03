@@ -408,7 +408,7 @@ def test_verify_uses_json_mode_like_production_so_a_rejecting_model_fails(monkey
 def test_route_reports_shared_quota():
     r = route("score_job")
     assert r["shared_with"] == ["extract_contact"]
-    assert r["shared_daily_request_budget"] == 80
+    assert r["shared_daily_request_budget"] == 300  # Groq raised to 150/day each on 2026-11-24
     g = route("tailor_cv")
     assert g["shared_with"] == ["draft_email"] and g["shared_daily_request_budget"] == 10
 

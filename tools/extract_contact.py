@@ -74,12 +74,25 @@ _SHARED_SUFFIXES = {"us.com", "co.com", "com.com", "uk.com", "eu.com", "gb.com",
                     "za.com", "br.com", "cn.com", "ru.com"}
 
 
+# Local-part fragments of mailboxes that never take applications. ATS boilerplate (Greenhouse,
+# Lever, Workday) prints accommodation/accessibility addresses on every posting, often next to
+# the word "apply", so they used to win and receive CVs.
+NON_APPLICATION_FRAGMENTS = ("accommodat", "accessib", "belonging", "security", "privacy",
+                             "gdpr", "dataprotection", "legal", "abuse", "noreply", "no-reply",
+                             "donotreply", "do-not-reply", "unsubscribe", "press", "media")
+
+
+def is_non_application_mailbox(address: str) -> bool:
+    local = address.split("@", 1)[0].lower()
+    return any(f in local for f in NON_APPLICATION_FRAGMENTS)
+
+
 def find_addresses(body: str) -> list[str]:
-    """Email addresses in document order, lowercased, deduplicated."""
+    """Application-candidate addresses in document order, lowercased, deduplicated."""
     seen: dict[str, None] = {}
     for m in _ADDRESS.finditer(body):
         addr = m.group(0).lower()
-        if addr.rsplit(".", 1)[1] not in _FILE_TLDS:
+        if addr.rsplit(".", 1)[1] not in _FILE_TLDS and not is_non_application_mailbox(addr):
             seen.setdefault(addr)
     return list(seen)
 
@@ -135,6 +148,8 @@ def _assess(address: str, body: str, employer_domain: str | None, resolver) -> t
     address = address.lower()
     if not _VALID.fullmatch(address) or address.rsplit(".", 1)[1] in _FILE_TLDS:
         return "rejected", "invalid address syntax"
+    if is_non_application_mailbox(address):
+        return "rejected", "not an application mailbox (accommodation/privacy/etc.)"
     domain = _domain(address)
     verbatim = address in body.lower()
     domain_match = bool(employer_domain) and domain == employer_domain.lower()
@@ -266,16 +281,22 @@ def run(conn, resolver=None) -> dict:
     """Extract and verify one address per job that has none recorded yet."""
     lookup = _cached(resolver or default_resolver)
     stats = {"verified": 0, "unverified": 0, "none": 0}
-    jobs = conn.execute(
-        "SELECT id, body, employer_domain, company FROM jobs "
-        "WHERE status NOT IN ('sent', 'send_failed', 'queued', 'drafted') "
-        "AND id NOT IN (SELECT job_id FROM contacts) ORDER BY id").fetchall()
-    for job in jobs:
-        try:
-            stats[_process(conn, job, lookup)] += 1
-        except Exception as exc:  # one bad job must not stop the others
-            conn.rollback()
-            log.error("job %s: contact extraction failed (%s: %s)", job["id"], type(exc).__name__, exc)
+    # Page by id: one query pulling every job body dies on a flaky connection (SSL EOF after minutes).
+    last_id = 0
+    while True:
+        jobs = conn.execute(
+            "SELECT id, body, employer_domain, company FROM jobs "
+            "WHERE id > ? AND status NOT IN ('sent', 'send_failed', 'queued', 'drafted') "
+            "AND id NOT IN (SELECT job_id FROM contacts) ORDER BY id LIMIT 100", (last_id,)).fetchall()
+        if not jobs:
+            break
+        for job in jobs:
+            last_id = job["id"]
+            try:
+                stats[_process(conn, job, lookup)] += 1
+            except Exception as exc:  # one bad job must not stop the others
+                conn.rollback()
+                log.error("job %s: contact extraction failed (%s: %s)", job["id"], type(exc).__name__, exc)
     return stats
 
 

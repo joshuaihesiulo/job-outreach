@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:  # allow `python tools/review.py`
     sys.path.insert(0, str(ROOT))
 
+from dotenv import load_dotenv  # noqa: E402
+
 from tools import db  # noqa: E402
 
 APPROVABLE = ("queued", "held")
@@ -36,6 +38,7 @@ def _transition(conn, outbox_id: int, allowed: tuple, new: str) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv(ROOT / ".env")  # same database as the pipeline (Supabase when configured)
     ap = argparse.ArgumentParser(description="Review the outbox.")
     ap.add_argument("--db", default=str(ROOT / "data" / "jobs.db"))
     ap.add_argument("--client", help="only this client's items")
